@@ -81,6 +81,7 @@ struct mtk_glue {
 	struct phy *phy;
 	struct usb_phy *xceiv;
 	const struct mtk_musb_data *data;
+	struct musb_platform_ops ops;
 	enum phy_mode phy_mode;
 	struct clk_bulk_data clks[MTK_MUSB_MAX_CLKS];
 	enum usb_role role;
@@ -1162,8 +1163,13 @@ static int mtk_musb_probe(struct platform_device *pdev)
 					     "failed to enable vusb supply\n");
 	}
 
+	glue->ops = mtk_musb_ops;
+	if (of_device_is_compatible(np, "mediatek,mt8167-musb") ||
+	    of_device_is_compatible(np, "mediatek,mt8516-musb"))
+		glue->ops.quirks |= MUSB_G_ISOC_NO_DMA;
+
 	pdata->config = &mtk_musb_hdrc_config;
-	pdata->platform_ops = &mtk_musb_ops;
+	pdata->platform_ops = &glue->ops;
 	pdata->mode = usb_get_dr_mode(dev);
 
 	if (IS_ENABLED(CONFIG_USB_MUSB_HOST))
