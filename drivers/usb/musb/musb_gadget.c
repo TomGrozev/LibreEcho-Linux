@@ -288,7 +288,7 @@ static void txstate(struct musb *musb, struct musb_request *req)
 			csr);
 
 #ifndef	CONFIG_MUSB_PIO_ONLY
-	if (is_buffer_mapped(req)) {
+	if (is_buffer_mapped(req) && !musb_isoc_no_dma(musb, musb_ep)) {
 		struct dma_controller	*c = musb->dma_controller;
 		size_t request_size;
 

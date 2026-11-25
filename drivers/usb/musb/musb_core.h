@@ -143,6 +143,14 @@ struct musb_io;
  */
 struct musb_platform_ops {
 
+#if IS_ENABLED(CONFIG_USB_MUSB_MEDIATEK_LIDAR)
+#define MUSB_G_ISOC_NO_DMA	BIT(10)
+#define musb_isoc_no_dma(musb, ep) \
+	(((musb)->ops->quirks & MUSB_G_ISOC_NO_DMA) && \
+	 (ep)->type == USB_ENDPOINT_XFER_ISOC)
+#else
+#define musb_isoc_no_dma(musb, ep) false
+#endif
 #define MUSB_G_NO_SKB_RESERVE	BIT(9)
 #define MUSB_DA8XX		BIT(8)
 #define MUSB_PRESERVE_SESSION	BIT(7)

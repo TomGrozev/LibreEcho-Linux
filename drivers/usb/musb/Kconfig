@@ -113,7 +113,7 @@ config USB_MUSB_MEDIATEK
 	select USB_ROLE_SWITCH
 
 config USB_MUSB_MEDIATEK_LIDAR
-	bool "MediaTek MT8167/MT8516 Lidar quirks"
+bool "MediaTek MT8167/MT8516 Lidar quirks"
 	depends on USB_MUSB_MEDIATEK
 	default n
 	help

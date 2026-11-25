@@ -24,7 +24,7 @@
 #include <linux/usb/hcd.h>
 #include "musb_core.h"
 #include "musb_dma.h"
-
+#include "mediatek-lidar.h"
 #define USB_L1INTS		0x00a0
 #define USB_L1INTM		0x00a4
 #define MTK_MUSB_TXFUNCADDR	0x0480
@@ -80,7 +80,7 @@ struct mtk_glue {
 	struct platform_device *usb_phy;
 	struct phy *phy;
 	struct usb_phy *xceiv;
-	const struct mtk_musb_data *data;
+	const struct mtk_musb_data *data; MUSB_MEDIATEK_LIDAR_OPS_FIELD
 	enum phy_mode phy_mode;
 	struct clk_bulk_data clks[MTK_MUSB_MAX_CLKS];
 	enum usb_role role;
@@ -1163,7 +1163,7 @@ static int mtk_musb_probe(struct platform_device *pdev)
 	}
 
 	pdata->config = &mtk_musb_hdrc_config;
-	pdata->platform_ops = &mtk_musb_ops;
+	pdata->platform_ops = MUSB_MEDIATEK_PLATFORM_OPS(np, glue, &mtk_musb_ops);
 	pdata->mode = usb_get_dr_mode(dev);
 
 	if (IS_ENABLED(CONFIG_USB_MUSB_HOST))
@@ -1280,3 +1280,17 @@ module_platform_driver(mtk_musb_driver);
 MODULE_DESCRIPTION("MediaTek MUSB Glue Layer");
 MODULE_AUTHOR("Min Guo <min.guo@mediatek.com>");
 MODULE_LICENSE("GPL v2");
+
+#if IS_ENABLED(CONFIG_USB_MUSB_MEDIATEK_LIDAR)
+const struct musb_platform_ops *
+mtk_musb_lidar_platform_ops(struct device_node *np,
+			    struct musb_platform_ops *ops)
+{
+	*ops = mtk_musb_ops;
+	if (of_device_is_compatible(np, "mediatek,mt8167-musb") ||
+	    of_device_is_compatible(np, "mediatek,mt8516-musb"))
+		ops->quirks |= MUSB_G_ISOC_NO_DMA;
+
+	return ops;
+}
+#endif

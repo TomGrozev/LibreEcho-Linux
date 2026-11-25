@@ -48,6 +48,7 @@ TESTS = (
     "tools/libreecho_aic32x4_biquad_replay_contract_test.py",
     "tools/libreecho_lidar_card_contract_test.py",
     "tools/libreecho_lidar_dts_contract_test.py",
+    "tools/libreecho_musb_isoc_pio_contract_test.py",
 )
 
 
