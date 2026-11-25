@@ -16,7 +16,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
-
+#include "leds-is31fl32xx-lidar.h"
 /* Used to indicate a device has no such register */
 #define IS31FL32XX_REG_NONE 0xFF
 
@@ -674,7 +674,7 @@ static int is31fl32xx_probe(struct i2c_client *client)
 	cdef = device_get_match_data(dev);
 
 	count = of_get_available_child_count(dev_of_node(dev));
-	if (!count && cdef != &is31fl3236_cdef)
+	if (!count && !IS31FL3236_FAMILY(cdef))
 		return -EINVAL;
 
 	priv = devm_kzalloc(dev, struct_size(priv, leds, count),
@@ -685,7 +685,7 @@ static int is31fl32xx_probe(struct i2c_client *client)
 	priv->client = client;
 	priv->cdef = cdef;
 	mutex_init(&priv->frame_lock);
-	if (cdef == &is31fl3236_cdef) {
+	if (IS31FL3236_FAMILY(cdef)) {
 		of_property_read_u8(dev_of_node(dev), "channel-offset",
 				    &priv->channel_offset);
 		priv->channel_offset %= ARRAY_SIZE(priv->frame);
@@ -703,7 +703,7 @@ static int is31fl32xx_probe(struct i2c_client *client)
 	if (ret)
 		return ret;
 
-	if (cdef == &is31fl3236_cdef) {
+	if (IS31FL3236_FAMILY(cdef)) {
 		ret = devm_device_add_group(dev, &is31fl3236_attr_group);
 		if (ret)
 			return ret;
