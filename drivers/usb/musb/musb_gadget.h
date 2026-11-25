@@ -11,6 +11,7 @@
 #define __MUSB_GADGET_H
 
 #include <linux/list.h>
+#include <linux/workqueue.h>
 
 #if IS_ENABLED(CONFIG_USB_MUSB_GADGET) || IS_ENABLED(CONFIG_USB_MUSB_DUAL_ROLE)
 extern irqreturn_t musb_g_ep0_irq(struct musb *);
@@ -23,6 +24,10 @@ extern void musb_g_wakeup(struct musb *);
 extern void musb_g_disconnect(struct musb *);
 extern void musb_gadget_cleanup(struct musb *);
 extern int musb_gadget_setup(struct musb *);
+#if IS_ENABLED(CONFIG_USB_MUSB_MEDIATEK_LIDAR)
+void musb_gadget_disable_rx_kicks(struct musb *musb);
+void musb_gadget_enable_rx_kicks(struct musb *musb);
+#endif
 
 #else
 static inline irqreturn_t musb_g_ep0_irq(struct musb *musb)
@@ -42,6 +47,11 @@ static inline int musb_gadget_setup(struct musb *musb)
 {
 	return 0;
 }
+
+#if IS_ENABLED(CONFIG_USB_MUSB_MEDIATEK_LIDAR)
+static inline void musb_gadget_disable_rx_kicks(struct musb *musb)	{}
+static inline void musb_gadget_enable_rx_kicks(struct musb *musb)	{}
+#endif
 #endif
 
 enum buffer_map_state {
@@ -94,6 +104,11 @@ struct musb_ep {
 	u8				busy;
 
 	u8				hb_mult;
+
+#if IS_ENABLED(CONFIG_USB_MUSB_MEDIATEK_LIDAR)
+	struct work_struct		rx_kick;
+	bool				rx_kick_deferred;
+#endif
 };
 
 #define to_musb_ep(ep)	container_of((ep), struct musb_ep, end_point)
