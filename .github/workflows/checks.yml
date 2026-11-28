@@ -55,8 +55,12 @@ jobs:
           else
             reason="manual dispatch: run the build"
           fi
-          if [ -n "$changed" ] \
-             && ! printf '%s\n' "$changed" | grep -vE '\.(md|rst)$' | grep -v '^Documentation/' | grep -q .; then
+          # Collect the non-documentation files in full: with pipefail, an
+          # early-exiting "grep -q" makes the writers fail with SIGPIPE on a
+          # large change, which a negated test would read as docs-only.
+          non_docs="$(printf '%s\n' "$changed" | grep -vE '\.(md|rst)$' \
+            | grep -v '^Documentation/' || true)"
+          if [ -n "$changed" ] && [ -z "$non_docs" ]; then
             run_build=false
             reason="$reason: documentation-only"
           fi
