@@ -4,12 +4,22 @@
 # to build the production defconfig.
 #
 # Our commits are the non-merge commits not reachable from the upstream
-# stable tag the tree is on (v6.1.SUBLEVEL from the Makefile), so stable
-# merges and the merges of our own pull requests are both handled.  Subtree
-# squash commits (git-subtree-dir: trailer) are skipped: their paths are
-# relative to the subtree, and the connectivity repository has its own canary.
+# stable tag the tree is on (v6.18.SUBLEVEL from the Makefile), from the
+# branch point, or from the retired 6.1 line, so stable merges and the
+# merges of our own pull requests are both handled.  Subtree squash commits
+# (git-subtree-dir: trailer) are skipped: their paths are relative to the
+# subtree, and the connectivity repository has its own canary.
 #
-#   libreecho/next_lts_canary.sh [--strict] [NEXT_LTS]    (default 6.18)
+# The tree moved from 6.1 to 6.18 by a merge that kept the 6.18 tree and
+# recorded the old 6.1 line as its second parent (RETIRED_LINE).  That
+# line's commits are reachable from HEAD but are not part of the 6.18
+# series, so they are excluded too.
+#
+# NEXT_LTS is a series such as 7.4, or "latest" (the default) for the
+# newest stable series: until the next LTS is announced, the newest stable
+# release is the best predictor of what the next port will meet.
+#
+#   libreecho/next_lts_canary.sh [--strict] [NEXT_LTS]    (default latest)
 #   libreecho/next_lts_canary.sh --list-series   (print the series and exit)
 #
 # Writes a Markdown report to stdout (and to $GITHUB_STEP_SUMMARY when set).
@@ -23,8 +33,10 @@ case "${1:-}" in
 --strict) STRICT=1; shift ;;
 --list-series) LIST_ONLY=1; shift ;;
 esac
-NEXT_LTS=${1:-6.18}
-BRANCH_POINT=${BRANCH_POINT:-v6.1.178}
+NEXT_LTS=${1:-latest}
+BRANCH_POINT=${BRANCH_POINT:-v6.18.58}
+# The release/0.15.0 head on the 6.1 line when it was replaced by 6.18.
+RETIRED_LINE=${RETIRED_LINE-9661ed7b5c8a67a10780d1f5f6b76cde5343e286}
 STABLE_URL=${STABLE_URL:-https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git}
 WORK=${WORK:-$(mktemp -d)}
 
@@ -42,17 +54,30 @@ if [ "$base" != "$BRANCH_POINT" ] &&
 	git fetch -q --shallow-exclude="$BRANCH_POINT" "$STABLE_URL" "refs/tags/$base:refs/tags/$base"
 fi
 
+exclude=("^$BRANCH_POINT" "^$base")
+if [ -n "$RETIRED_LINE" ]; then
+	# Fail closed: without it the whole 6.1 line would be replayed.
+	git rev-parse -q --verify "$RETIRED_LINE^{commit}" >/dev/null ||
+		{ echo "retired line $RETIRED_LINE is not in this clone" >&2; exit 2; }
+	exclude+=("^$RETIRED_LINE")
+fi
 mapfile -t series < <(git rev-list --reverse --topo-order --no-merges \
-	--invert-grep --grep='^git-subtree-dir:' HEAD "^$BRANCH_POINT" "^$base")
+	--invert-grep --grep='^git-subtree-dir:' HEAD "${exclude[@]}")
 [ "${#series[@]}" -gt 0 ] || { echo "no LibreEcho commits since $base" >&2; exit 2; }
 if [ "$LIST_ONLY" -eq 1 ]; then
 	printf '%s\n' "${series[@]}"
 	exit 0
 fi
 
-tag=$(git ls-remote --tags --refs "$STABLE_URL" "v$NEXT_LTS.*" |
-	awk -F/ '{print $3}' | sort -V | tail -1)
-[ -n "$tag" ] || { echo "no v$NEXT_LTS.y tag found" >&2; exit 2; }
+if [ "$NEXT_LTS" = latest ]; then
+	pattern='v*'
+else
+	pattern="v$NEXT_LTS.*"
+fi
+tag=$(git ls-remote --tags --refs "$STABLE_URL" "$pattern" |
+	awk -F/ '{print $3}' | grep -E '^v[0-9]+\.[0-9]+(\.[0-9]+)?$' |
+	sort -V | tail -1)
+[ -n "$tag" ] || { echo "no $NEXT_LTS stable tag found" >&2; exit 2; }
 git fetch -q --depth 1 "$STABLE_URL" "refs/tags/$tag:refs/tags/$tag"
 
 tree="$WORK/tree"
