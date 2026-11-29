@@ -41,6 +41,7 @@ TESTS = (
     "tools/libreecho_mt7668_import_contract_test.py",
     "tools/libreecho_mt7668_probe_contract_test.py",
     "tools/libreecho_lidar_card_contract_test.py",
+    "tools/libreecho_lidar_dts_contract_test.py",
 )
 
 
