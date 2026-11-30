@@ -23,6 +23,15 @@ config MTK_SCPSYS_MT8163
 	help
 	  Say yes here to support the MT8163 system power controller.
 
+config MTK_SCPSYS_MT8167_LIDAR
+	bool "MediaTek MT8167 GPU domains keep-off default"
+	depends on MTK_SCPSYS_PM_DOMAINS
+	default n
+	help
+	  Keep the MT8167 GPU power domains off by default on the LibreEcho
+	  Lidar board, whose GPU domains never acknowledge a power request.
+	  Radar Puffin and Biscuit boards must leave this off.
+
 config MTK_SCPSYS_PM_DOMAINS
 	bool "MediaTek SCPSYS generic power domain"
 	default ARCH_MEDIATEK

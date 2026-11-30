@@ -5,7 +5,7 @@
 
 #include "mtk-pm-domains.h"
 #include <dt-bindings/power/mt8167-power.h>
-
+#include "mt8167-pm-domains-lidar.h"
 #define MT8167_PWR_STATUS_MFG_2D	BIT(24)
 #define MT8167_PWR_STATUS_MFG_ASYNC	BIT(25)
 
@@ -52,7 +52,7 @@ static const struct scpsys_domain_data scpsys_domain_data_mt8167[] = {
 		.caps = MTK_SCPD_ACTIVE_WAKEUP,
 	},
 	[MT8167_POWER_DOMAIN_MFG_ASYNC] = {
-		.name = "mfg_async",
+		.name = "mfg_async" MT8167_MFG_DOMAIN_CAPS,
 		.sta_mask = MT8167_PWR_STATUS_MFG_ASYNC,
 		.ctl_offs = SPM_MFG_ASYNC_PWR_CON,
 		.pwr_sta_offs = SPM_PWR_STATUS,
@@ -65,7 +65,7 @@ static const struct scpsys_domain_data scpsys_domain_data_mt8167[] = {
 		},
 	},
 	[MT8167_POWER_DOMAIN_MFG_2D] = {
-		.name = "mfg_2d",
+		.name = "mfg_2d" MT8167_MFG_DOMAIN_CAPS,
 		.sta_mask = MT8167_PWR_STATUS_MFG_2D,
 		.ctl_offs = SPM_MFG_2D_PWR_CON,
 		.pwr_sta_offs = SPM_PWR_STATUS,
@@ -74,7 +74,7 @@ static const struct scpsys_domain_data scpsys_domain_data_mt8167[] = {
 		.sram_pdn_ack_bits = GENMASK(15, 12),
 	},
 	[MT8167_POWER_DOMAIN_MFG] = {
-		.name = "mfg",
+		.name = "mfg" MT8167_MFG_DOMAIN_CAPS,
 		.sta_mask = PWR_STATUS_MFG,
 		.ctl_offs = SPM_MFG_PWR_CON,
 		.pwr_sta_offs = SPM_PWR_STATUS,
