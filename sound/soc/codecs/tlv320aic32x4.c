@@ -1249,6 +1249,9 @@ static bool aic32x4_volatile_reg(struct device *dev, unsigned int reg)
 		return true;
 	if (reg >= AIC32X4_ADC_FLAG && reg <= AIC32X4_DAC_FLAG2)
 		return true;
+	/* Beep control P0_R71: bit 7 clears itself once the beep finishes. */
+	if (reg == AIC32X4_REG(0, 71))
+		return true;
 	/* DAC/HP sticky flags: page 0 registers 42-45. */
 	return reg >= AIC32X4_REG(0, 42) && reg <= AIC32X4_REG(0, 45);
 }
