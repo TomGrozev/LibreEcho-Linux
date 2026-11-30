@@ -32,6 +32,8 @@
 
 	aliases {
 		serial0 = &uart0;
+		serial1 = &uart1;
+		serial2 = &uart2;
 		i2c0 = &i2c0;
 		i2c1 = &i2c1;
 		i2c2 = &i2c2;
@@ -480,16 +482,28 @@
 	/*
 	 * Board-level line defaults.  They are applied through the gpio-keys
 	 * and LED controller pinctrl states and the lines stay unclaimed, so
-	 * userspace can drive them.
+	 * userspace can drive them (e.g. EFR32_SWCLK, the EFR32 bootloader
+	 * trigger: low keeps the radio in its bootloader after a reset).
 	 */
 	gpio-line-names =
-		/*  0 */ "", "", "MIC_ADC_EN", "", "LED_SDB",
+		/*  0 */ "", "EFR32_SWCLK", "MIC_ADC_EN", "", "LED_SDB",
 		/*  5 */ "", "", "KEY_VOL_UP", "", "VPROC_VSEL",
-		/* 10 */ "DAC_RESET", "", "KEY_VOL_DOWN", "", "",
+		/* 10 */ "DAC_RESET", "", "KEY_VOL_DOWN", "EFR32_RESET_N", "",
 		/* 15 */ "", "", "", "MIC_PRIVACY_STATE", "",
-		/* 20 */ "", "", "", "", "WIFI_PMU_EN";
+		/* 20 */ "", "", "", "EFR32_PTI_FRAME", "WIFI_PMU_EN";
 
 	board_hog_pins: board-hog-pins {
+		pins-efr32-run {
+			/* EFR32 out of reset, SWD clock idle low (stock rfkill defaults). */
+			pinmux = <MT8167_PIN_13_EINT13__FUNC_GPIO13>;
+			output-high;
+		};
+
+		pins-efr32-swclk {
+			pinmux = <MT8167_PIN_1_EINT1__FUNC_GPIO1>;
+			output-low;
+		};
+
 		pins-privacy-enable {
 			/*
 			 * GPIO107 (active low) lets software force privacy mode
@@ -630,6 +644,33 @@
 		};
 	};
 
+	uart1_pins: uart1-pins {
+		pins-rx {
+			pinmux = <MT8167_PIN_64_URXD1__FUNC_URXD1>;
+			bias-pull-up;
+		};
+
+		pins-tx {
+			pinmux = <MT8167_PIN_65_UTXD1__FUNC_UTXD1>;
+		};
+	};
+
+	uart2_pins: uart2-pins {
+		pins-rx {
+			pinmux = <MT8167_PIN_34_URXD2__FUNC_URXD2>;
+			bias-pull-up;
+		};
+
+		pins-tx {
+			pinmux = <MT8167_PIN_35_UTXD2__FUNC_UTXD2>;
+		};
+
+		pins-flow {
+			pinmux = <MT8167_PIN_5_EINT5__FUNC_UCTS2>,
+				 <MT8167_PIN_6_EINT6__FUNC_URTS2>;
+		};
+	};
+
 	wifi_pmu_en_pins: wifi-pmu-en-pins {
 		pins-pmu-en {
 			pinmux = <MT8167_PIN_24_EINT24__FUNC_GPIO24>;
@@ -669,6 +710,27 @@
 		mask = <0x4>;
 		mode-bootloader = <0x4>;
 	};
+};
+
+/* Silicon Labs EFR32 radio: packet trace (PTI) output, as stock's zigbee_pti. */
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_pins>;
+	status = "okay";
+};
+
+/*
+ * Silicon Labs EFR32 radio: host interface for its Gecko bootloader and the
+ * NCP/RCP application, 115200 8N1.  RTS/CTS are wired, but the bootloader
+ * never drives CTS, so the port is left without uart-has-rtscts and the
+ * radio tools open it with crtscts off.  Enabling hardware flow control
+ * would make the 8250 driver hold transmit until CTS asserts, and the radio
+ * bootloader menu never asserts it.
+ */
+&uart2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2_pins>;
+	status = "okay";
 };
 
 /*
