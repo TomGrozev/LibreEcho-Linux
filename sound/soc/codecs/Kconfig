@@ -2222,6 +2222,17 @@ config SND_SOC_TLV320AIC32X4
 	tristate
 	depends on COMMON_CLK
 
+config SND_SOC_TLV320AIC32X4_LIDAR
+	bool "Lidar DAC biquad and mono controls"
+	depends on SND_SOC_TLV320AIC32X4
+	default n
+	help
+	  Expose the DAC biquad coefficient RAM and mono mix controls used by
+	  the LibreEcho Lidar machine driver, and honour the
+	  libreecho,dac-biquad-replay and libreecho,mono-left device-tree
+	  properties.  Radar Puffin and Biscuit program the biquad RAM
+	  directly and must leave this off.
+
 config SND_SOC_TLV320AIC32X4_PRB25_DIAG
 	bool "TLV320AIC32x4 PRB_P25 internal-beep diagnostic"
 	depends on SND_SOC_TLV320AIC32X4

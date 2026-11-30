@@ -75,8 +75,150 @@ struct aic32x4_priv {
 	bool lidar_codec_quirks;
 	struct mutex diag_lock;
 
+#if IS_ENABLED(CONFIG_SND_SOC_TLV320AIC32X4_LIDAR)
+	/* DAC biquads A-C, left then right (AIC32X4_BIQUAD_BYTES) */
+	u8 dac_biquads[AIC32X4_BIQUAD_BYTES];
+	/* Both DACs play (L+R)/2 */
+	bool dac_mix;
+	/* Mono playback feeds the left serial slot to both DACs (Lidar) */
+	bool mono_left;
+	/* Replay the DAC biquad shadow on DAC power-up (Lidar crossover) */
+	bool dac_biquad_replay;
+	/* Channels of the current playback stream */
+	unsigned int dac_channels;
+#endif
+
 	struct clk_bulk_data clks[AIC32X4_NUM_CLKS];
 };
+
+#if IS_ENABLED(CONFIG_SND_SOC_TLV320AIC32X4_LIDAR)
+/*
+ * The coefficient RAM can only be written while the DACs are powered down:
+ * the stored coefficients are written right away if both DACs are off, and
+ * again whenever a DAC powers up from that state.
+ */
+static bool aic32x4_dacs_off(struct snd_soc_component *component)
+{
+	return !(snd_soc_component_read(component, AIC32X4_DACSETUP) &
+		 (BIT(7) | BIT(6)));
+}
+
+static void aic32x4_write_biquads(struct snd_soc_component *component)
+{
+	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
+	const u8 *c = aic32x4->dac_biquads;
+	int ch, i, b;
+
+	for (ch = 0; ch < 2; ch++) {
+		unsigned int base = ch ? AIC32X4_RDAC_BIQUAD_A : AIC32X4_LDAC_BIQUAD_A;
+
+		for (i = 0; i < AIC32X4_BIQUAD_COEFS; i++)
+			for (b = 0; b < 3; b++)
+				snd_soc_component_write(component, base + 4 * i + b, *c++);
+	}
+}
+
+/*
+ * DAPM runs the PRE_PMU event of both DAC widgets before it powers either
+ * one up, so both events see the DACs off and the coefficients are written
+ * twice when playback starts.
+ */
+static int aic32x4_dac_event(struct snd_soc_dapm_widget *w,
+			     struct snd_kcontrol *kcontrol, int event)
+{
+	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
+	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
+
+	/*
+	 * Boards that program the biquad RAM straight on the bus leave the
+	 * shadow at its pass-through defaults, so replaying it here would
+	 * overwrite their crossover on every DAC power-up.
+	 */
+	if (event == SND_SOC_DAPM_PRE_PMU && aic32x4->dac_biquad_replay &&
+	    aic32x4_dacs_off(component))
+		aic32x4_write_biquads(component);
+
+	return 0;
+}
+
+static int aic32x4_biquads_get(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
+
+	memcpy(ucontrol->value.bytes.data, aic32x4->dac_biquads,
+	       AIC32X4_BIQUAD_BYTES);
+
+	return 0;
+}
+
+static int aic32x4_biquads_put(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct snd_soc_dapm_context *dapm = snd_soc_component_to_dapm(component);
+	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
+	int changed = 0;
+
+	/* Serialised with DAPM, which powers the DACs and replays the RAM */
+	snd_soc_dapm_mutex_lock(dapm);
+	if (memcmp(aic32x4->dac_biquads, ucontrol->value.bytes.data,
+		   AIC32X4_BIQUAD_BYTES)) {
+		memcpy(aic32x4->dac_biquads, ucontrol->value.bytes.data,
+		       AIC32X4_BIQUAD_BYTES);
+		if (aic32x4_dacs_off(component))
+			aic32x4_write_biquads(component);
+		changed = 1;
+	}
+	snd_soc_dapm_mutex_unlock(dapm);
+
+	return changed;
+}
+
+static unsigned int aic32x4_dac_chan(struct aic32x4_priv *aic32x4)
+{
+	if (aic32x4->dac_channels == 1) {
+		if (aic32x4->mono_left)
+			return AIC32X4_RDAC2LCHN | AIC32X4_LDAC2LCHN;
+		return AIC32X4_RDAC2RCHN | AIC32X4_LDAC2RCHN;
+	}
+	if (aic32x4->dac_mix)
+		return AIC32X4_DAC_CHAN_MASK;
+	if (aic32x4->swapdacs)
+		return AIC32X4_RDAC2LCHN | AIC32X4_LDAC2RCHN;
+	return AIC32X4_LDAC2LCHN | AIC32X4_RDAC2RCHN;
+}
+
+static int aic32x4_dac_mix_get(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
+
+	ucontrol->value.integer.value[0] = aic32x4->dac_mix;
+
+	return 0;
+}
+
+static int aic32x4_dac_mix_put(struct snd_kcontrol *kcontrol,
+			       struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
+	bool mix = ucontrol->value.integer.value[0];
+
+	if (mix == aic32x4->dac_mix)
+		return 0;
+
+	aic32x4->dac_mix = mix;
+	snd_soc_component_update_bits(component, AIC32X4_DACSETUP,
+				      AIC32X4_DAC_CHAN_MASK,
+				      aic32x4_dac_chan(aic32x4));
+
+	return 1;
+}
+#endif
 
 #define AIC32X4_GAIN_APPLIED		AIC32X4_REG(1, 63)
 /* Poll the gain-applied flag finely: playback starts as soon as the codec
@@ -943,6 +1085,20 @@ static const struct snd_kcontrol_new aic32x4_diag_controls[] = {
 };
 #endif
 
+#if IS_ENABLED(CONFIG_SND_SOC_TLV320AIC32X4_LIDAR)
+/*
+ * The Lidar crossover lives in the DAC biquad RAM and its machine driver
+ * programs it through these controls.  Other boards write that RAM directly
+ * on the bus, so their kernels must not expose the shadow or its replay.
+ */
+static const struct snd_kcontrol_new aic32x4_lidar_snd_controls[] = {
+	SND_SOC_BYTES_EXT("DAC Biquad Coefficients", AIC32X4_BIQUAD_BYTES,
+			  aic32x4_biquads_get, aic32x4_biquads_put),
+	SOC_SINGLE_BOOL_EXT("DAC Mono Mix Switch", 0,
+			    aic32x4_dac_mix_get, aic32x4_dac_mix_put),
+};
+#endif
+
 static const struct snd_kcontrol_new aic32x4_snd_controls[] = {
 	SOC_DOUBLE_R_S_TLV("PCM Playback Volume", AIC32X4_LDACVOL,
 			   AIC32X4_RDACVOL, 0, -0x7f, 0x30, 7, 0, tlv_pcm),
@@ -1082,7 +1238,12 @@ static const struct snd_kcontrol_new in3l_to_rmixer_controls[] = {
 
 static const struct snd_soc_dapm_widget aic32x4_dapm_widgets[] = {
 	/* Both physical speaker bands belong to the single Playback stream. */
+#if IS_ENABLED(CONFIG_SND_SOC_TLV320AIC32X4_LIDAR)
+	SND_SOC_DAPM_DAC_E("Left DAC", "Playback", AIC32X4_DACSETUP, 7, 0,
+			   aic32x4_dac_event, SND_SOC_DAPM_PRE_PMU),
+#else
 	SND_SOC_DAPM_DAC("Left DAC", "Playback", AIC32X4_DACSETUP, 7, 0),
+#endif
 	SND_SOC_DAPM_MIXER("HPL Output Mixer", SND_SOC_NOPM, 0, 0,
 			   &hpl_output_mixer_controls[0],
 			   ARRAY_SIZE(hpl_output_mixer_controls)),
@@ -1093,7 +1254,12 @@ static const struct snd_soc_dapm_widget aic32x4_dapm_widgets[] = {
 			   ARRAY_SIZE(lol_output_mixer_controls)),
 	SND_SOC_DAPM_PGA("LOL Power", AIC32X4_OUTPWRCTL, 3, 0, NULL, 0),
 
+#if IS_ENABLED(CONFIG_SND_SOC_TLV320AIC32X4_LIDAR)
+	SND_SOC_DAPM_DAC_E("Right DAC", "Playback", AIC32X4_DACSETUP, 6, 0,
+			   aic32x4_dac_event, SND_SOC_DAPM_PRE_PMU),
+#else
 	SND_SOC_DAPM_DAC("Right DAC", "Playback", AIC32X4_DACSETUP, 6, 0),
+#endif
 	SND_SOC_DAPM_MIXER("HPR Output Mixer", SND_SOC_NOPM, 0, 0,
 			   &hpr_output_mixer_controls[0],
 			   ARRAY_SIZE(hpr_output_mixer_controls)),
@@ -1685,6 +1851,20 @@ static int aic32x4_hw_params(struct snd_pcm_substream *substream,
 	snd_soc_component_update_bits(component, AIC32X4_IFACE1,
 				      AIC32X4_IFACE1_DATALEN_MASK, iface1_reg);
 
+#if IS_ENABLED(CONFIG_SND_SOC_TLV320AIC32X4_LIDAR)
+	aic32x4->dac_channels = params_channels(params);
+	aic32x4->playback_mono = aic32x4->dac_channels == 1;
+	/*
+	 * Mono is the stock MonoRight speaker path: feed the right serial
+	 * slot to both DACs (0x24), as the working 3.18 speaker codec does.
+	 * Feeding the left slot leaves the physical speaker path silent even
+	 * though the PCM runs.  Lidar inverts that wiring and sets
+	 * libreecho,mono-left, so it gets the left slot instead.
+	 * aic32x4_dac_chan() applies the dac_mix switch only to stereo
+	 * streams; mono returns before it is consulted.
+	 */
+	dacsetup_reg = aic32x4_dac_chan(aic32x4);
+#else
 	if (params_channels(params) == 1) {
 		aic32x4->playback_mono = true;
 		/*
@@ -1701,6 +1881,7 @@ static int aic32x4_hw_params(struct snd_pcm_substream *substream,
 		else
 			dacsetup_reg = AIC32X4_LDAC2LCHN | AIC32X4_RDAC2RCHN;
 	}
+#endif
 	snd_soc_component_update_bits(component, AIC32X4_DACSETUP,
 				      AIC32X4_DAC_CHAN_MASK, dacsetup_reg);
 	dev_info(component->dev,
@@ -2138,6 +2319,16 @@ static int aic32x4_component_probe(struct snd_soc_component *component)
 	}
 #endif
 
+#if IS_ENABLED(CONFIG_SND_SOC_TLV320AIC32X4_LIDAR)
+	if (aic32x4->dac_biquad_replay) {
+		ret = snd_soc_add_component_controls(component,
+					aic32x4_lidar_snd_controls,
+					ARRAY_SIZE(aic32x4_lidar_snd_controls));
+		if (ret)
+			return ret;
+	}
+#endif
+
 	return 0;
 }
 
@@ -2321,6 +2512,20 @@ static int aic32x4_parse_dt(struct aic32x4_priv *aic32x4, struct device_node *np
 	if (of_property_read_u32_array(np, "aic32x4-gpio-func",
 				aic32x4_setup->gpio_func, 5) >= 0)
 		aic32x4->setup = aic32x4_setup;
+#if IS_ENABLED(CONFIG_SND_SOC_TLV320AIC32X4_LIDAR)
+	/*
+	 * The board wires its mono speaker to the left serial slot, so mono
+	 * playback must feed that slot to both DACs.  Boards with the stock
+	 * right-slot MonoRight wiring leave this unset, which is the default.
+	 */
+	aic32x4->mono_left = of_property_read_bool(np, "libreecho,mono-left");
+	/*
+	 * Only Lidar programs the DAC biquads through the codec control, so
+	 * only it may replay the shadow on power-up.
+	 */
+	aic32x4->dac_biquad_replay =
+		of_property_read_bool(np, "libreecho,dac-biquad-replay");
+#endif
 	return 0;
 }
 
@@ -2438,6 +2643,15 @@ int aic32x4_probe(struct device *dev, struct regmap *regmap,
 	aic32x4->defer_playback_unmute =
 		aic32x4->type == AIC32X4_TYPE_AIC32X4;
 	mutex_init(&aic32x4->diag_lock);
+#if IS_ENABLED(CONFIG_SND_SOC_TLV320AIC32X4_LIDAR)
+	aic32x4->dac_channels = 2;
+	/* Pass-through biquads (N0 = 0x7fffff), the codec's reset values */
+	for (int i = 0; i < 2 * AIC32X4_BIQUAD_COEFS; i += 5) {
+		aic32x4->dac_biquads[3 * i] = 0x7f;
+		aic32x4->dac_biquads[3 * i + 1] = 0xff;
+		aic32x4->dac_biquads[3 * i + 2] = 0xff;
+	}
+#endif
 
 	dev_set_drvdata(dev, aic32x4);
 

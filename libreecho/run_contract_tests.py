@@ -45,6 +45,7 @@ TESTS = (
     "drivers/misc/mediatek/mt8163-connectivity/test_wlan_rx_reorder_timeout_contract.py",
     "tools/libreecho_aic32x4_regcache_contract_test.py",
     "tools/libreecho_aic32x4_biquad_cache_contract_test.py",
+    "tools/libreecho_aic32x4_biquad_replay_contract_test.py",
     "tools/libreecho_lidar_card_contract_test.py",
 )
 

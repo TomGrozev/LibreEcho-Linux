@@ -102,6 +102,8 @@
 		aic32x4-gpio-func = <0xff 0xff 0xff 0x04 0x0d>;
 		/* The mono speaker is wired to the left serial slot */
 		libreecho,mono-left;
+		/* Replay the DAC biquad crossover on every DAC power-up */
+		libreecho,dac-biquad-replay;
 	};
 };
 

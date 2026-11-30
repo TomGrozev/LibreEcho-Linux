@@ -64,6 +64,15 @@ properties:
       default right slot.
     type: boolean
 
+  libreecho,dac-biquad-replay:
+    description: |
+      Replay the cached DAC biquad coefficients whenever the DACs power up,
+      and register the "DAC Biquad Coefficients" and "DAC Mono Mix Switch"
+      controls that maintain the cache. Leave this unset on boards that
+      program the biquad RAM directly on the bus: the replay would overwrite
+      their coefficients with the pass-through defaults.
+    type: boolean
+
 required:
   - compatible
   - reg
