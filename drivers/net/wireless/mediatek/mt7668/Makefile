@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# MediaTek MT7668 (gen4) SDIO WLAN driver, out-of-tree build against mainline.
+# MediaTek MT7668 (gen4) SDIO WLAN driver.
 # Board options live in config/lidar.config.
 include $(src)/config/lidar.config
 
@@ -23,26 +23,6 @@ endif
 
 ifneq ($(CFG_DEFAULT_DBG_LEVEL),)
 ccflags-y += -DCFG_DEFAULT_DBG_LEVEL=$(CFG_DEFAULT_DBG_LEVEL)
-endif
-
-ifneq ($(CFG_TX_DIRECT_USB),)
-ccflags-y += -DCFG_TX_DIRECT_USB=$(CFG_TX_DIRECT_USB)
-endif
-
-ifneq ($(CFG_RX_DIRECT_USB),)
-ccflags-y += -DCFG_RX_DIRECT_USB=$(CFG_RX_DIRECT_USB)
-endif
-
-ifneq ($(CFG_USB_REQ_TX_DATA_FFA_CNT),)
-ccflags-y += -DCFG_USB_REQ_TX_DATA_FFA_CNT=$(CFG_USB_REQ_TX_DATA_FFA_CNT)
-endif
-
-ifneq ($(CFG_USB_REQ_TX_DATA_CNT),)
-ccflags-y += -DCFG_USB_REQ_TX_DATA_CNT=$(CFG_USB_REQ_TX_DATA_CNT)
-endif
-
-ifneq ($(CFG_USB_REQ_RX_DATA_CNT),)
-ccflags-y += -DCFG_USB_REQ_RX_DATA_CNT=$(CFG_USB_REQ_RX_DATA_CNT)
 endif
 
 ifneq ($(CFG_SUPPORT_ROAMING),)
@@ -137,9 +117,8 @@ endif
 # ---------------------------------------------------
 ccflags-y += $(WLAN_CHIP_LIST)
 
-#WLAN_CHIP_ID=$(MTK_COMBO_CHIP)
 ifeq ($(WLAN_CHIP_ID),)
-    WLAN_CHIP_ID := MT6632
+    WLAN_CHIP_ID := MT7668
 endif
 
 ccflags-y += -DCFG_SUPPORT_DEBUG_FS=$(CFG_SUPPORT_DEBUG_FS)
@@ -151,39 +130,24 @@ ccflags-y += -DLINUX -D$(WLAN_CHIP_ID)
 
 ifeq ($(CONFIG_MTK_WIFI_MCC_SUPPORT), y)
     ccflags-y += -DCFG_SUPPORT_CHNL_CONFLICT_REVISE=0
-     $(info DCFG_SUPPORT_CHNL_CONFLICT_REVISE=0)
 else
     ccflags-y += -DCFG_SUPPORT_CHNL_CONFLICT_REVISE=1
-     $(info DCFG_SUPPORT_CHNL_CONFLICT_REVISE=1)
 endif
 
-ifeq ($(CONFIG_MTK_AEE_FEATURE), y)
-    ccflags-y += -DCFG_SUPPORT_AEE=1
-    $(info DCFG_SUPPORT_AEE=1)
-else
-    ccflags-y += -DCFG_SUPPORT_AEE=0
-    $(info DCFG_SUPPORT_AEE=0)
-endif
+# No Kconfig option drives AEE support; keep it compiled out.
+ccflags-y += -DCFG_SUPPORT_AEE=0
 
 ifeq ($(CFG_GARP_KEEPALIVE),y)
     ccflags-y += -DCFG_GARP_KEEPALIVE=1
-    $(info CFG_GARP_KEEPALIVE=1)
 else
     ccflags-y += -DCFG_GARP_KEEPALIVE=0
-    $(info CFG_GARP_KEEPALIVE=0)
 endif
 
-ifeq ($(CONFIG_MTK_WPA3_SUPPORT), y)
-    ccflags-y += -DCFG_SUPPORT_CFG80211_AUTH=1
-    ccflags-y += -DCFG_SUPPORT_SAE=1
-    ccflags-y += -DCFG_SUPPORT_OWE=0
-    ccflags-y += -DCFG_SUPPORT_SUITB=0
-else
-    ccflags-y += -DCFG_SUPPORT_CFG80211_AUTH=0
-    ccflags-y += -DCFG_SUPPORT_SAE=0
-    ccflags-y += -DCFG_SUPPORT_OWE=0
-    ccflags-y += -DCFG_SUPPORT_SUITB=0
-endif
+# No Kconfig option drives WPA3/SAE; keep them compiled out.
+ccflags-y += -DCFG_SUPPORT_CFG80211_AUTH=0
+ccflags-y += -DCFG_SUPPORT_SAE=0
+ccflags-y += -DCFG_SUPPORT_OWE=0
+ccflags-y += -DCFG_SUPPORT_SUITB=0
 
 # Disable wlan feature send only one cfg to FW
 # Default is enabled in the config.h
@@ -345,56 +309,25 @@ ifeq ($(CFG_DFS_NEWCH_DFS_FORCE_DISCONNECT),n)
 ccflags-y += -DCFG_DFS_NEWCH_DFS_FORCE_DISCONNECT=0
 endif
 
-ifeq ($(CONFIG_MTK_PASSPOINT_R1_SUPPORT), y)
-    ccflags-y += -DCFG_SUPPORT_PASSPOINT=1
-    ccflags-y += -DCFG_HS20_DEBUG=1
-    ccflags-y += -DCFG_ENABLE_GTK_FRAME_FILTER=1
-else ifeq ($(CONFIG_MTK_PASSPOINT_R2_SUPPORT), y)
-    ccflags-y += -DCFG_SUPPORT_PASSPOINT=1
-    ccflags-y += -DCFG_HS20_DEBUG=1
-    ccflags-y += -DCFG_ENABLE_GTK_FRAME_FILTER=1
-else
-    ccflags-y += -DCFG_SUPPORT_PASSPOINT=0
-    ccflags-y += -DCFG_HS20_DEBUG=0
-    ccflags-y += -DCFG_ENABLE_GTK_FRAME_FILTER=0
-endif
+# No Kconfig option drives Passpoint; keep it compiled out.
+ccflags-y += -DCFG_SUPPORT_PASSPOINT=0
+ccflags-y += -DCFG_HS20_DEBUG=0
+ccflags-y += -DCFG_ENABLE_GTK_FRAME_FILTER=0
 
-ifeq ($(MTK_MET_PROFILING_SUPPORT), yes)
-    ccflags-y += -DCFG_MET_PACKET_TRACE_SUPPORT=1
-else
-    ccflags-y += -DCFG_MET_PACKET_TRACE_SUPPORT=0
-endif
+# MET tracing was not ported.
+ccflags-y += -DCFG_MET_PACKET_TRACE_SUPPORT=0
+ccflags-y += -DCFG_MET_TAG_SUPPORT=0
 
-ifeq ($(MTK_MET_TAG_SUPPORT), yes)
-    ccflags-y += -DMET_USER_EVENT_SUPPORT
-    ccflags-y += -DCFG_MET_TAG_SUPPORT=1
-else
-    ccflags-y += -DCFG_MET_TAG_SUPPORT=0
-endif
-
-ifeq ($(MODULE_NAME),)
-	MODULE_NAME := wlan_$(shell echo $(strip $(WLAN_CHIP_ID)) | tr A-Z a-z)_$(CONFIG_MTK_COMBO_WIFI_HIF)
-endif
 ccflags-y += -DDBG=0
 ccflags-y += -I$(src)/os -I$(src)/os/linux/include
 ccflags-y += -I$(src)/include -I$(src)/include/nic -I$(src)/include/mgmt -I$(src)/include/chips
 ccflags-y += -I$(src)/os/linux/hif/sdio/include
 
-ifneq ($(PLATFORM_FLAGS), )
-    ccflags-y += $(PLATFORM_FLAGS)
-endif
-
-obj-m += $(MODULE_NAME).o
+obj-$(CONFIG_MT7668_SDIO) += mt7668_sdio.o
 
 ifneq ($(CFG_CHIP_RESET_SUPPORT),)
 ccflags-y += -DCFG_CHIP_RESET_SUPPORT=$(CFG_CHIP_RESET_SUPPORT)
 endif
-
-ifneq ($(CFG_SUPPORT_SET_MIN_RATE),)
-ccflags-y += -DCFG_SUPPORT_SET_MIN_RATE=$(CFG_SUPPORT_SET_MIN_RATE)
-endif
-
-
 
 # ---------------------------------------------------
 # Directory List
@@ -413,9 +346,7 @@ CHIPS       := chips/
 
 COMMON_OBJS :=	$(COMMON_DIR)dump.o \
 	       		$(COMMON_DIR)wlan_lib.o \
-	       		$(COMMON_DIR)wlan_oid.o \
-	       		$(COMMON_DIR)wlan_bow.o \
-	       		$(COMMON_DIR)wifi_hal_api.o
+	       		$(COMMON_DIR)wlan_oid.o
 
 NIC_OBJS := $(NIC_DIR)nic.o \
 			$(NIC_DIR)nic_tx.o \
@@ -429,7 +360,6 @@ NIC_OBJS := $(NIC_DIR)nic.o \
 
 OS_OBJS :=	$(OS_DIR)gl_init.o \
 			$(OS_DIR)gl_kal.o  \
-			$(OS_DIR)gl_bow.o \
 			$(OS_DIR)gl_wext.o \
 			$(OS_DIR)gl_wext_priv.o \
 			$(OS_DIR)gl_ate_agent.o \
@@ -464,12 +394,11 @@ MGMT_OBJS := $(MGMT_DIR)ais_fsm.o \
              $(MGMT_DIR)swcr.o \
              $(MGMT_DIR)roaming_fsm.o \
              $(MGMT_DIR)tkip_mic.o \
-             $(MGMT_DIR)hs20.o \
              $(MGMT_DIR)tdls.o \
              $(MGMT_DIR)wnm.o
 
-CHIPS_OBJS := $(CHIPS)mt6632.o \
-			  $(CHIPS)mt7668.o
+CHIPS_OBJS := $(CHIPS)mt7668.o
+
 # ---------------------------------------------------
 # P2P Objects List
 # ---------------------------------------------------
@@ -496,16 +425,14 @@ MGMT_OBJS += $(MGMT_DIR)p2p_dev_fsm.o\
             $(MGMT_DIR)p2p_rlm_obss.o\
             $(MGMT_DIR)p2p_fsm.o
 
-MGMT_OBJS += $(MGMT_DIR)wapi.o
-
 HIF_OBJS :=  $(HIF_DIR)sdio.o
 
 HIF_OBJS +=  $(HIF_DIR)hal_api.o
 
-$(MODULE_NAME)-objs  += $(COMMON_OBJS)
-$(MODULE_NAME)-objs  += $(NIC_OBJS)
-$(MODULE_NAME)-objs  += $(OS_OBJS)
-$(MODULE_NAME)-objs  += $(HIF_OBJS)
-$(MODULE_NAME)-objs  += $(MGMT_OBJS)
-$(MODULE_NAME)-objs  += $(CHIPS_OBJS)
+mt7668_sdio-y  += $(COMMON_OBJS)
+mt7668_sdio-y  += $(NIC_OBJS)
+mt7668_sdio-y  += $(OS_OBJS)
+mt7668_sdio-y  += $(HIF_OBJS)
+mt7668_sdio-y  += $(MGMT_OBJS)
+mt7668_sdio-y  += $(CHIPS_OBJS)
 
