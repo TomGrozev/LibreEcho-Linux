@@ -315,20 +315,6 @@ static ssize_t tsl2540_regs_get(struct tsl2540_chip *chip, char *buf,
 
 }
 
-void tsl2540_reg_log(struct tsl2540_chip *chip)
-{
-	char *buf;
-
-	buf = kmalloc(PAGE_SIZE, GFP_KERNEL);
-	if (buf) {
-		tsl2540_regs_get(chip, &buf[0], PAGE_SIZE);
-		pr_err("%s", buf);
-		kfree(buf);
-	} else {
-		dev_err(&chip->client->dev, "%s: out of memory!\n", __func__);
-	}
-}
-
 static ssize_t tsl2540_regs_dump(
 	struct device *dev, struct device_attribute *attr, char *buf)
 {
@@ -481,7 +467,7 @@ static void tsl2540_als_idev_close(struct input_dev *idev)
 #endif /* TSL2540_ENABLE_INPUT */
 
 #ifdef CONFIG_OF
-int tsl2540_init_dt(struct tsl2540_i2c_platform_data *pdata)
+static int tsl2540_init_dt(struct tsl2540_i2c_platform_data *pdata)
 {
 	struct device_node *np = pdata->of_node;
 	const char *str;
