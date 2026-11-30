@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-2.0-only
 #
 # MediaTek MT7668 (gen4) SDIO WLAN driver, out-of-tree build against mainline.
 # Board options live in config/lidar.config.
