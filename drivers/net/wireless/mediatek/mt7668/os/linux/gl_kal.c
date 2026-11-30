@@ -157,12 +157,6 @@ static PUINT_8 apucCr4FwName[] = {
 	NULL
 };
 
-static PUINT_8 apucPatchName[] = {
-	(PUINT_8) "mt6632_patch_e1_hdr.bin",
-	(PUINT_8) "mt7666_patch_e1_hdr.bin",
-	NULL
-};
-
 static PPUINT_8 appucFwNameTable[] = {
 	apucFwName
 };
@@ -387,7 +381,6 @@ kalFirmwareImageMapping(IN P_GLUE_INFO_T prGlueInfo,
 			break;
 
 		case IMG_DL_IDX_PATCH:
-			apucNameTable = apucPatchName;
 			break;
 
 		default:

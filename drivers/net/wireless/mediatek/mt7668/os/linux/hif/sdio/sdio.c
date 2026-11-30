@@ -121,11 +121,11 @@ static INT_32 mtk_sdio_interrupt(MTK_WCN_HIF_SDIO_CLTCTX);
  */
 
 static MTK_WCN_HIF_SDIO_FUNCINFO funcInfo[] = {
-	{MTK_WCN_HIF_SDIO_FUNC(0x037a, 0x6602, 0x1, 512)},
+	{MTK_WCN_HIF_SDIO_FUNC(0x037a, 0x7608, 0x1, 512)},
 };
 
 static MTK_WCN_SDIO_DRIVER_DATA_MAPPING sdio_driver_data_mapping[] = {
-	{0x6602, &mt66xx_driver_data_mt6632},
+	{0x7608, &mt66xx_driver_data_mt7668},
 };
 
 static MTK_WCN_HIF_SDIO_CLTINFO cltInfo = {
@@ -145,9 +145,7 @@ static int mtk_sdio_pm_suspend(struct device *pDev);
 static int mtk_sdio_pm_resume(struct device *pDev);
 
 const struct sdio_device_id mtk_sdio_ids[] = {
-	{	SDIO_DEVICE(0x037a, 0x6602),
-		.driver_data = (kernel_ulong_t)&mt66xx_driver_data_mt6632},/* Not an SDIO standard class device */
-	{	SDIO_DEVICE(0x037a, 0x7608),
+	{	SDIO_DEVICE(SDIO_VENDOR_ID_MEDIATEK, 0x7608),
 		.driver_data = (kernel_ulong_t)&mt66xx_driver_data_mt7668},/* Not an SDIO standard class device */
 	{ /* end: all zeroes */ },
 };
@@ -179,7 +177,7 @@ static const struct dev_pm_ops mtk_sdio_pm_ops = {
 };
 
 static struct sdio_driver mtk_sdio_driver = {
-	.name = "wlan",		/* "MTK SDIO WLAN Driver" */
+	.name = "mt7668_sdio",
 	.id_table = mtk_sdio_ids,
 	.probe = NULL,
 	.remove = NULL,

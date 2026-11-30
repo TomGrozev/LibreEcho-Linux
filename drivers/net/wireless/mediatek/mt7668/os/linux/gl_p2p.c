@@ -133,6 +133,86 @@ struct wireless_dev *gprP2pRoleWdev[KAL_P2P_NUM];
 struct net_device *gPrP2pDev[KAL_P2P_NUM];
 
 #if CFG_ENABLE_WIFI_DIRECT_CFG_80211
+/*
+ * The vendor handlers work on a wireless_dev, while the v6.18 cfg80211 ops
+ * pass the net_device; these wrappers bridge the two instead of duplicating
+ * the handlers.
+ */
+#define MTK_P2P_WDEV_OF_NDEV(ndev)	((ndev)->ieee80211_ptr)
+
+static int
+mtk_p2p_add_key_nd(struct wiphy *wiphy, struct net_device *ndev, int link_id,
+		   u8 key_index, bool pairwise, const u8 *mac_addr,
+		   struct key_params *params)
+{
+	return mtk_p2p_cfg80211_add_key(wiphy, MTK_P2P_WDEV_OF_NDEV(ndev), link_id,
+					key_index, pairwise, mac_addr, params);
+}
+
+static int
+mtk_p2p_get_key_nd(struct wiphy *wiphy, struct net_device *ndev, int link_id,
+		   u8 key_index, bool pairwise, const u8 *mac_addr,
+		   void *cookie, void (*callback)(void *cookie, struct key_params *))
+{
+	return mtk_p2p_cfg80211_get_key(wiphy, MTK_P2P_WDEV_OF_NDEV(ndev), link_id,
+					key_index, pairwise, mac_addr, cookie, callback);
+}
+
+static int
+mtk_p2p_del_key_nd(struct wiphy *wiphy, struct net_device *ndev, int link_id,
+		   u8 key_index, bool pairwise, const u8 *mac_addr)
+{
+	return mtk_p2p_cfg80211_del_key(wiphy, MTK_P2P_WDEV_OF_NDEV(ndev), link_id,
+					key_index, pairwise, mac_addr);
+}
+
+static int
+mtk_p2p_set_mgmt_key_nd(struct wiphy *wiphy, struct net_device *ndev,
+			int link_id, u8 key_index)
+{
+	return mtk_p2p_cfg80211_set_mgmt_key(wiphy, MTK_P2P_WDEV_OF_NDEV(ndev),
+					     link_id, key_index);
+}
+
+static int
+mtk_p2p_get_station_nd(struct wiphy *wiphy, struct net_device *ndev,
+		       const u8 *mac, struct station_info *sinfo)
+{
+	return mtk_p2p_cfg80211_get_station(wiphy, MTK_P2P_WDEV_OF_NDEV(ndev),
+					   mac, sinfo);
+}
+
+static int
+mtk_p2p_del_station_nd(struct wiphy *wiphy, struct net_device *ndev,
+		       struct station_del_parameters *params)
+{
+	return mtk_p2p_cfg80211_del_station(wiphy, MTK_P2P_WDEV_OF_NDEV(ndev), params);
+}
+
+static int
+mtk_p2p_remain_on_channel_alloc_cookie(struct wiphy *wiphy, struct wireless_dev *wdev,
+			     struct ieee80211_channel *chan, unsigned int duration,
+			     u64 *cookie)
+{
+	P_GLUE_INFO_T prGlueInfo = *((P_GLUE_INFO_T *) wiphy_priv(wiphy));
+
+	*cookie = prGlueInfo->prP2PDevInfo->u8Cookie++;
+
+	return mtk_p2p_cfg80211_remain_on_channel(wiphy, wdev, chan, duration,
+						 *cookie, NULL);
+}
+
+static int
+mtk_p2p_mgmt_tx_alloc_cookie(struct wiphy *wiphy, struct wireless_dev *wdev,
+		   struct cfg80211_mgmt_tx_params *params, u64 *cookie)
+{
+	P_GLUE_INFO_T prGlueInfo = *((P_GLUE_INFO_T *) wiphy_priv(wiphy));
+
+	*cookie = prGlueInfo->prP2PDevInfo->u8Cookie++;
+
+	return mtk_p2p_cfg80211_mgmt_tx(wiphy, wdev, params, *cookie);
+}
+
 static struct cfg80211_ops mtk_p2p_ops = {
 #if (CFG_ENABLE_WIFI_DIRECT_CFG_80211 != 0)
 	/* Froyo */
@@ -141,9 +221,9 @@ static struct cfg80211_ops mtk_p2p_ops = {
 	.del_virtual_intf = mtk_p2p_cfg80211_del_iface,
 	.change_bss = mtk_p2p_cfg80211_change_bss,
 	.scan = mtk_p2p_cfg80211_scan,
-	.remain_on_channel = mtk_p2p_cfg80211_remain_on_channel,
+	.remain_on_channel = mtk_p2p_remain_on_channel_alloc_cookie,
 	.cancel_remain_on_channel = mtk_p2p_cfg80211_cancel_remain_on_channel,
-	.mgmt_tx = mtk_p2p_cfg80211_mgmt_tx,
+	.mgmt_tx = mtk_p2p_mgmt_tx_alloc_cookie,
 	.mgmt_tx_cancel_wait = mtk_p2p_cfg80211_mgmt_tx_cancel_wait,
 	.connect = mtk_p2p_cfg80211_connect,
 	.disconnect = mtk_p2p_cfg80211_disconnect,
@@ -153,15 +233,15 @@ static struct cfg80211_ops mtk_p2p_ops = {
 	.change_beacon = mtk_p2p_cfg80211_change_beacon,
 	.stop_ap = mtk_p2p_cfg80211_stop_ap,
 	.set_wiphy_params = mtk_p2p_cfg80211_set_wiphy_params,
-	.del_station = mtk_p2p_cfg80211_del_station,
+	.del_station = mtk_p2p_del_station_nd,
 	.set_bitrate_mask = mtk_p2p_cfg80211_set_bitrate_mask,
 	.update_mgmt_frame_registrations = mtk_p2p_cfg80211_update_mgmt_frame_registrations,
-	.get_station = mtk_p2p_cfg80211_get_station,
-	.add_key = mtk_p2p_cfg80211_add_key,
-	.get_key = mtk_p2p_cfg80211_get_key,
-	.del_key = mtk_p2p_cfg80211_del_key,
+	.get_station = mtk_p2p_get_station_nd,
+	.add_key = mtk_p2p_add_key_nd,
+	.get_key = mtk_p2p_get_key_nd,
+	.del_key = mtk_p2p_del_key_nd,
 	.set_default_key = mtk_p2p_cfg80211_set_default_key,
-	.set_default_mgmt_key = mtk_p2p_cfg80211_set_mgmt_key,
+	.set_default_mgmt_key = mtk_p2p_set_mgmt_key_nd,
 	.join_ibss = mtk_p2p_cfg80211_join_ibss,
 	.leave_ibss = mtk_p2p_cfg80211_leave_ibss,
 	.set_tx_power = mtk_p2p_cfg80211_set_txpower,

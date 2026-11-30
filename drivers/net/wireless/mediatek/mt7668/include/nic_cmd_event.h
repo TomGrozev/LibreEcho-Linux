@@ -892,18 +892,6 @@ typedef struct _CMD_RX_PACKET_FILTER {
 } CMD_RX_PACKET_FILTER, *P_CMD_RX_PACKET_FILTER;
 #endif
 
-#if defined(MT6632)
-#define S2D_INDEX_CMD_H2N      0x0
-#define S2D_INDEX_CMD_C2N      0x1
-#define S2D_INDEX_CMD_H2C      0x2
-#define S2D_INDEX_CMD_H2N_H2C  0x3
-
-#define S2D_INDEX_EVENT_N2H     0x0
-#define S2D_INDEX_EVENT_N2C     0x1
-#define S2D_INDEX_EVENT_C2H     0x2
-#define S2D_INDEX_EVENT_N2H_N2C 0x3
-#endif
-
 #define EXT_EVENT_ID_CMD_RESULT    0x00
 
 /*#if (CFG_EEPROM_PAGE_ACCESS == 1)*/

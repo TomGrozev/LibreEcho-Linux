@@ -1305,7 +1305,7 @@ kalP2PGOStationUpdate(IN P_GLUE_INFO_T prGlueInfo,
 			rStationInfo.assoc_req_ies = prCliStaRec->pucAssocReqIe;
 			rStationInfo.assoc_req_ies_len = prCliStaRec->u2AssocReqIeLen;
 
-			cfg80211_new_sta(prP2pGlueInfo->aprRoleHandler->ieee80211_ptr,
+			cfg80211_new_sta(prP2pGlueInfo->aprRoleHandler,
 					 prCliStaRec->aucMacAddr, &rStationInfo, GFP_KERNEL);
 		} else {
 			++prP2pGlueInfo->i4Generation;
@@ -1316,7 +1316,7 @@ kalP2PGOStationUpdate(IN P_GLUE_INFO_T prGlueInfo,
 				(prGlueInfo->prAdapter->rP2PNetRegState ==
 					ENUM_NET_REG_STATE_REGISTERED) &&
 				((prGlueInfo->ulFlag & GLUE_FLAG_HALT) == 0)) {
-				cfg80211_del_sta(prP2pGlueInfo->aprRoleHandler->ieee80211_ptr,
+				cfg80211_del_sta(prP2pGlueInfo->aprRoleHandler,
 					prCliStaRec->aucMacAddr, GFP_KERNEL);
 			}
 		}

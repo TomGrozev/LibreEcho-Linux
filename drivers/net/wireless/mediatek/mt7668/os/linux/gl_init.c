@@ -184,11 +184,6 @@ static PUINT_8 apucEepromName[] = {
 };
 #endif
 
-#if CFG_CHIP_RESET_SUPPORT
-static int g_u4ProbeChipResetTimes = 0;
-#define PROBE_CHIP_RESET_LIMIT     3
-#endif
-
 int CFG80211_Suspend(struct wiphy *wiphy, struct cfg80211_wowlan *wow)
 {
 	DBGLOG(INIT, INFO, "CFG80211 suspend CB\n");
@@ -361,17 +356,104 @@ const UINT_32 mtk_cipher_suites[5] = {
 	WLAN_CIPHER_SUITE_AES_CMAC
 };
 
+/*
+ * The vendor handlers work on a wireless_dev, while the v6.18 cfg80211 ops
+ * pass the net_device; these wrappers bridge the two instead of duplicating
+ * the handlers.
+ */
+#define MTK_WDEV_OF_NDEV(ndev)	((ndev)->ieee80211_ptr)
+
+static int
+mtk_cfg80211_add_key_nd(struct wiphy *wiphy, struct net_device *ndev, int link_id,
+			u8 key_index, bool pairwise, const u8 *mac_addr,
+			struct key_params *params)
+{
+	return mtk_cfg80211_add_key(wiphy, MTK_WDEV_OF_NDEV(ndev), link_id,
+				    key_index, pairwise, mac_addr, params);
+}
+
+static int
+mtk_cfg80211_get_key_nd(struct wiphy *wiphy, struct net_device *ndev, int link_id,
+			u8 key_index, bool pairwise, const u8 *mac_addr,
+			void *cookie, void (*callback)(void *cookie, struct key_params *))
+{
+	return mtk_cfg80211_get_key(wiphy, MTK_WDEV_OF_NDEV(ndev), link_id,
+				    key_index, pairwise, mac_addr, cookie, callback);
+}
+
+static int
+mtk_cfg80211_del_key_nd(struct wiphy *wiphy, struct net_device *ndev, int link_id,
+			u8 key_index, bool pairwise, const u8 *mac_addr)
+{
+	return mtk_cfg80211_del_key(wiphy, MTK_WDEV_OF_NDEV(ndev), link_id,
+				    key_index, pairwise, mac_addr);
+}
+
+static int
+mtk_cfg80211_get_station_nd(struct wiphy *wiphy, struct net_device *ndev,
+			    const u8 *mac, struct station_info *sinfo)
+{
+	return mtk_cfg80211_get_station(wiphy, MTK_WDEV_OF_NDEV(ndev), mac, sinfo);
+}
+
+#if CFG_SUPPORT_TDLS
+static int
+mtk_cfg80211_change_station_nd(struct wiphy *wiphy, struct net_device *ndev,
+			       const u8 *mac, struct station_parameters *params)
+{
+	return mtk_cfg80211_change_station(wiphy, MTK_WDEV_OF_NDEV(ndev), mac, params);
+}
+
+static int
+mtk_cfg80211_add_station_nd(struct wiphy *wiphy, struct net_device *ndev,
+			    const u8 *mac, struct station_parameters *params)
+{
+	return mtk_cfg80211_add_station(wiphy, MTK_WDEV_OF_NDEV(ndev), mac, params);
+}
+
+static int
+mtk_cfg80211_del_station_nd(struct wiphy *wiphy, struct net_device *ndev,
+			    struct station_del_parameters *params)
+{
+	return mtk_cfg80211_del_station(wiphy, MTK_WDEV_OF_NDEV(ndev), params);
+}
+#endif
+
+static int
+mtk_cfg80211_remain_on_channel_alloc_cookie(struct wiphy *wiphy, struct wireless_dev *wdev,
+				  struct ieee80211_channel *chan, unsigned int duration,
+				  u64 *cookie)
+{
+	P_GLUE_INFO_T prGlueInfo = (P_GLUE_INFO_T) wiphy_priv(wiphy);
+
+	*cookie = prGlueInfo->u8Cookie++;
+
+	return mtk_cfg80211_remain_on_channel(wiphy, wdev, chan, duration,
+					      *cookie, NULL);
+}
+
+static int
+mtk_cfg80211_mgmt_tx_alloc_cookie(struct wiphy *wiphy, struct wireless_dev *wdev,
+			struct cfg80211_mgmt_tx_params *params, u64 *cookie)
+{
+	P_GLUE_INFO_T prGlueInfo = (P_GLUE_INFO_T) wiphy_priv(wiphy);
+
+	*cookie = prGlueInfo->u8Cookie++;
+
+	return mtk_cfg80211_mgmt_tx(wiphy, wdev, params, *cookie);
+}
+
 static struct cfg80211_ops mtk_wlan_ops = {
 	.change_virtual_intf = mtk_cfg80211_change_iface,
-	.add_key = mtk_cfg80211_add_key,
-	.get_key = mtk_cfg80211_get_key,
-	.del_key = mtk_cfg80211_del_key,
+	.add_key = mtk_cfg80211_add_key_nd,
+	.get_key = mtk_cfg80211_get_key_nd,
+	.del_key = mtk_cfg80211_del_key_nd,
 	.set_default_key = mtk_cfg80211_set_default_key,
-	.get_station = mtk_cfg80211_get_station,
+	.get_station = mtk_cfg80211_get_station_nd,
 #if CFG_SUPPORT_TDLS
-	.change_station = mtk_cfg80211_change_station,
-	.add_station = mtk_cfg80211_add_station,
-	.del_station = mtk_cfg80211_del_station,
+	.change_station = mtk_cfg80211_change_station_nd,
+	.add_station = mtk_cfg80211_add_station_nd,
+	.del_station = mtk_cfg80211_del_station_nd,
 #endif
 	.scan = mtk_cfg80211_scan,
 	.connect = mtk_cfg80211_connect,
@@ -397,9 +479,9 @@ static struct cfg80211_ops mtk_wlan_ops = {
 	.assoc = mtk_cfg80211_assoc,
 
 	/* Action Frame TX/RX */
-	.remain_on_channel = mtk_cfg80211_remain_on_channel,
+	.remain_on_channel = mtk_cfg80211_remain_on_channel_alloc_cookie,
 	.cancel_remain_on_channel = mtk_cfg80211_cancel_remain_on_channel,
-	.mgmt_tx = mtk_cfg80211_mgmt_tx,
+	.mgmt_tx = mtk_cfg80211_mgmt_tx_alloc_cookie,
 	/* .mgmt_tx_cancel_wait        = mtk_cfg80211_mgmt_tx_cancel_wait, */
 	.update_mgmt_frame_registrations = mtk_cfg80211_update_mgmt_frame_registrations,
 
@@ -2914,9 +2996,6 @@ INT_32 wlanProbe(PVOID pvData, PVOID pvDriverData)
 		}
 #endif
 
-#if CFG_CHIP_RESET_SUPPORT
-		g_u4ProbeChipResetTimes = 0;
-#endif
 		DBGLOG(INIT, STATE, "wlanProbe: probe success\n");
 		set_bit(GLUE_FLAG_ADAPT_RDY_BIT, &prGlueInfo->ulFlag);
 
@@ -2932,18 +3011,50 @@ INT_32 wlanProbe(PVOID pvData, PVOID pvDriverData)
 		glBusFreeIrq(prGlueInfo->prDevHandler, prGlueInfo);
 		DBGLOG(INIT, ERROR, "wlanProbe: probe failed\n");
 
-#if CFG_CHIP_RESET_SUPPORT
-		if (g_u4ProbeChipResetTimes < PROBE_CHIP_RESET_LIMIT) {
-			//	prAdatper will be NULL before the "Setup IRQ" step
-			if( prAdapter != NULL ) {
-				DBGLOG(INIT, ERROR, "wlanProbe: trigger whole reset\n");
-				g_u4ProbeChipResetTimes++;
-				GL_RESET_TRIGGER(prAdapter, RST_PROBE_FAIL);
-			} else {
-				DBGLOG(INIT, ERROR, "wlanProbe: skip reset, prAdapter is NULL\n");
-			}
-		}
+		/*
+		 * wlanRemove() cannot clean this up: the card was never
+		 * registered, so u4WlanDevNum is still 0 and the SDIO probe's
+		 * pfWlanRemove() returns early.  Tear the driver down here in
+		 * wlanRemove() order first, or the main/hif/rx threads keep
+		 * dereferencing the adapter after wlanNetDestroy() frees it.
+		 */
+		if (prGlueInfo->main_thread) {
+			set_bit(GLUE_FLAG_HALT_BIT, &prGlueInfo->ulFlag);
+
+#if CFG_SUPPORT_MULTITHREAD
+			wake_up_interruptible(&prGlueInfo->waitq_hif);
+			wait_for_completion_interruptible(&prGlueInfo->rHifHaltComp);
+			wake_up_interruptible(&prGlueInfo->waitq_rx);
+			wait_for_completion_interruptible(&prGlueInfo->rRxHaltComp);
 #endif
+			wake_up_interruptible(&prGlueInfo->waitq);
+			wait_for_completion_interruptible(&prGlueInfo->rHaltComp);
+
+			flush_work(&prGlueInfo->rTxMsduFreeWork);
+			cancel_delayed_work_sync(&prGlueInfo->rRxPktDeAggWork);
+
+			prGlueInfo->main_thread = NULL;
+#if CFG_SUPPORT_MULTITHREAD
+			prGlueInfo->hif_thread = NULL;
+			prGlueInfo->rx_thread = NULL;
+#endif
+			if (HAL_IS_TX_DIRECT(prAdapter) && prAdapter->fgTxDirectInited) {
+				timer_delete_sync(&prAdapter->rTxDirectSkbTimer);
+				timer_delete_sync(&prAdapter->rTxDirectHifTimer);
+			}
+
+			wlanAdapterStop(prAdapter);
+
+			glBusRelease(prGlueInfo->prDevHandler);
+
+			tasklet_kill(&prGlueInfo->rTxCompleteTask);
+			tasklet_kill(&prGlueInfo->rRxTask);
+		}
+
+		if (prGlueInfo->fgIsRegistered)
+			wlanNetUnregister(prWdev);
+		wlanNetDestroy(prWdev);
+		gprWdev->netdev = NULL;
 	}
 
 	if(prWaitForResetComp) {
