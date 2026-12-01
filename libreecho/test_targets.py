@@ -4,6 +4,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -91,7 +92,8 @@ class TargetTests(unittest.TestCase):
         result = self.run_table(dict(reversed(list(ALL.items()))))
         self.assertEqual(result.returncode, 0, result.stderr)
         matrices = json.loads(result.stdout)
-        self.assertEqual(matrices["build"]["include"][0]["target"], "radar_puffin")
+        self.assertEqual(matrices["arm32_build"]["include"][0]["target"],
+                         "radar_puffin")
         self.assertTrue(all(lane["build_target"] ==
                             ("lidar" if lane["target"] == "lidar" else "radar_puffin")
                             for lane in matrices["publish"]["include"]))
@@ -100,8 +102,9 @@ class TargetTests(unittest.TestCase):
         result = self.run_table(ALL)
         self.assertEqual(result.returncode, 0, result.stderr)
         matrices = json.loads(result.stdout)
-        self.assertEqual(matrices["build"]["include"], [
-            {"target": "radar_puffin", **PARITY["radar_puffin"]},
+        self.assertEqual(matrices["arm32_build"]["include"], [
+            {"target": "radar_puffin", **PARITY["radar_puffin"]}])
+        self.assertEqual(matrices["arm64_build"]["include"], [
             {"target": "lidar", **LIDAR}])
         self.assertEqual(matrices["publish"]["include"], [
             {"target": target, "build_target": "radar_puffin", **settings}
@@ -112,8 +115,9 @@ class TargetTests(unittest.TestCase):
         result = self.run_table(ALL)
         self.assertEqual(result.returncode, 0, result.stderr)
         matrices = json.loads(result.stdout)
-        self.assertEqual(matrices["build"]["include"], [
-            {"target": "radar_puffin", **PARITY["radar_puffin"]},
+        self.assertEqual(matrices["arm32_build"]["include"], [
+            {"target": "radar_puffin", **PARITY["radar_puffin"]}])
+        self.assertEqual(matrices["arm64_build"]["include"], [
             {"target": "lidar", **LIDAR}])
         self.assertEqual(matrices["publish"]["include"][2]["build_target"], "lidar")
 
@@ -126,8 +130,35 @@ class TargetTests(unittest.TestCase):
         result = self.run_table(table)
         self.assertEqual(result.returncode, 0, result.stderr)
         matrices = json.loads(result.stdout)
-        self.assertEqual(len(matrices["build"]["include"]), 3)
+        self.assertEqual(len(matrices["arm32_build"]["include"]), 2)
+        self.assertEqual(len(matrices["arm64_build"]["include"]), 1)
         self.assertEqual(matrices["publish"]["include"][1]["build_target"], "biscuit")
+
+    def test_workflow_keeps_arm32_and_adds_arm64_job(self):
+        workflow = (HERE.parent / ".github/workflows/checks.yml").read_text()
+        jobs = {}
+        current = None
+        for line in workflow.splitlines():
+            header = re.match(r"^  ([a-z0-9_]+):\s*$", line)
+            if header:
+                current = header.group(1)
+                jobs[current] = []
+            elif current is not None:
+                jobs[current].append(line)
+        self.assertIn("arm32_kernel", jobs)
+        self.assertIn("arm64_kernel", jobs)
+        self.assertNotIn("kernel_build", jobs)
+        arm32 = "\n".join(jobs["arm32_kernel"])
+        arm64 = "\n".join(jobs["arm64_kernel"])
+        self.assertIn("ARM32 kernel build and regression checks", arm32)
+        self.assertIn("ARM64 kernel build and regression checks", arm64)
+        self.assertIn("arm32_build_matrix", arm32)
+        self.assertIn("arm64_build_matrix", arm64)
+        self.assertNotIn("arm64_build_matrix", arm32)
+        self.assertNotIn("arm32_build_matrix", arm64)
+        artifacts = "\n".join(jobs["target_artifacts"])
+        self.assertIn("arm32_kernel", artifacts)
+        self.assertIn("arm64_kernel", artifacts)
 
     def test_missing_defconfig_fails(self):
         self.config.unlink()

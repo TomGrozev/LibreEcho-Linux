@@ -163,9 +163,10 @@ python3 -B libreecho/validate_targets.py
 python3 -B libreecho/test_targets.py
 ```
 
-CI reads this table, builds each distinct `(arch, defconfig, dtb, image)` tuple
-once with `olddefconfig` and `<image> dtbs`, using the ARMHF GCC cross compiler
-for `arm` and the aarch64 GCC cross compiler for `arm64`. A publication matrix
+CI reads this table and keys separate ARM32 and ARM64 jobs on the
+`(arch, defconfig, dtb, image)` tuple. Each distinct tuple is built once with
+`olddefconfig` and `<image> dtbs`, using the ARMHF GCC cross compiler for `arm`
+and the aarch64 GCC cross compiler for `arm64`. A publication matrix
 then uploads `libreecho-kernel-<target>-<image>` (`-zImage` or `-Image`),
 `-dtb`, `-System.map` and `-config` artifacts; at parity these are copies of the
 same build outputs. The legacy Radar bundle `libreecho-linux-arm32-<sha>` is

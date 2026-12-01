@@ -52,7 +52,7 @@ def load_targets(root, table):
 
 
 def plan_matrices(targets):
-    builds = []
+    builds = {"arm": [], "arm64": []}
     publish = []
     owners = {}
     # Radar remains the canonical build/legacy artifact owner at parity,
@@ -64,9 +64,13 @@ def plan_matrices(targets):
                settings["image"])
         if key not in owners:
             owners[key] = target
-            builds.append({"target": target, **settings})
+            builds[settings["arch"]].append({"target": target, **settings})
         publish.append({"target": target, "build_target": owners[key], **settings})
-    return {"build": {"include": builds}, "publish": {"include": publish}}
+    return {
+        "arm32_build": {"include": builds["arm"]},
+        "arm64_build": {"include": builds["arm64"]},
+        "publish": {"include": publish},
+    }
 
 
 def main():
@@ -89,7 +93,9 @@ def main():
     if args.matrix:
         print(json.dumps(matrices, separators=(",", ":")))
     else:
-        print(f"Validated {len(targets)} targets; {len(matrices['build']['include'])} unique build(s)")
+        builds = (len(matrices["arm32_build"]["include"]) +
+                  len(matrices["arm64_build"]["include"]))
+        print(f"Validated {len(targets)} targets; {builds} unique build(s)")
     return 0
 
 

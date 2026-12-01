@@ -13,9 +13,6 @@ description:
   The watchdog supports a pre-timeout interrupt that fires
   timeout-sec/2 before the expiry.
 
-allOf:
-  - $ref: watchdog.yaml#
-
 properties:
   compatible:
     oneOf:
@@ -44,6 +41,23 @@ properties:
               - mediatek,mt8365-wdt
               - mediatek,mt8516-wdt
           - const: mediatek,mt6589-wdt
+      # Some boards expose the TOPRGU as a syscon with a reboot-mode child
+      # instead of using a dedicated reset driver.
+      - items:
+          - enum:
+              - mediatek,mt2701-wdt
+              - mediatek,mt6572-wdt
+              - mediatek,mt6582-wdt
+              - mediatek,mt6797-wdt
+              - mediatek,mt7622-wdt
+              - mediatek,mt7623-wdt
+              - mediatek,mt7629-wdt
+              - mediatek,mt8173-wdt
+              - mediatek,mt8365-wdt
+              - mediatek,mt8516-wdt
+          - const: mediatek,mt6589-wdt
+          - const: syscon
+          - const: simple-mfd
 
   reg:
     maxItems: 1
@@ -69,6 +83,20 @@ required:
   - compatible
   - reg
 
+allOf:
+  - $ref: watchdog.yaml#
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: simple-mfd
+    then:
+      properties:
+        reboot-mode:
+          type: object
+          $ref: /schemas/power/reset/syscon-reboot-mode.yaml#
+          unevaluatedProperties: false
+
 unevaluatedProperties: false
 
 examples:
@@ -86,5 +114,27 @@ examples:
             mediatek,disable-extrst;
             timeout-sec = <10>;
             #reset-cells = <1>;
+        };
+    };
+
+  - |
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+
+    soc {
+        #address-cells = <2>;
+        #size-cells = <2>;
+
+        watchdog@10007000 {
+            compatible = "mediatek,mt8516-wdt", "mediatek,mt6589-wdt",
+                         "syscon", "simple-mfd";
+            reg = <0 0x10007000 0 0x100>;
+            interrupts = <GIC_SPI 139 IRQ_TYPE_LEVEL_LOW>;
+
+            reboot-mode {
+                compatible = "syscon-reboot-mode";
+                offset = <0x24>;
+                mask = <0x4>;
+                mode-bootloader = <0x4>;
+            };
         };
     };
