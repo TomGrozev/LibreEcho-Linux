@@ -2116,7 +2116,12 @@
 			tlv320aic32x4@18 {
 				compatible = "ti,tlv320aic32x4";
 				reg = <0x18>;
-				reset-gpios = <&pio 0x33 0x00>;
+				/*
+				 * RESET is active low (0x01 = GPIO_ACTIVE_LOW).  The 6.18
+				 * driver asserts with GPIOD_OUT_HIGH and deasserts with a
+				 * logical 0; an active-high flag holds the codec in reset.
+				 */
+				reset-gpios = <&pio 0x33 0x01>;
 				/* IOVDD/LDOIN are fed by the board's always-on 1.8 V I/O rail. */
 				ldoin-supply = <0x37>;
 				iov-supply = <0x37>;

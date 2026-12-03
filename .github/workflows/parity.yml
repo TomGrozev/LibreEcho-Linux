@@ -22,6 +22,12 @@ concurrency:
 jobs:
   parity:
     name: Byte-identical to LibreEcho-Linux-6.1
+    # The 0.15 line moves to Linux 6.18, which cannot be byte-identical to the
+    # pinned 6.1 kernel. Skip it there until the pin moves to the accepted
+    # 0.15.0 release-candidate kernel (owner decision, 2026-12-02).
+    if: >-
+      ${{ !startsWith(github.base_ref || github.ref_name, 'release/0.15')
+          && github.head_ref != 'feature/linux-6.18-0.15' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
