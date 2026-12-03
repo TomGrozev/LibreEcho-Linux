@@ -79,7 +79,7 @@ int rxe_mmap(struct ib_ucontext *context, struct vm_area_struct *vma)
 
 		/* Don't allow a mmap larger than the object. */
 		if (size > ip->info.size) {
-			pr_err("mmap region is larger than the object!\n");
+			rxe_dbg_dev(rxe, "mmap region is larger than the object!\n");
 			spin_unlock_bh(&rxe->pending_lock);
 			ret = -EINVAL;
 			goto done;
@@ -87,24 +87,37 @@ int rxe_mmap(struct ib_ucontext *context, struct vm_area_struct *vma)
 
 		goto found_it;
 	}
-	pr_warn("unable to find pending mmap info\n");
+	rxe_dbg_dev(rxe, "unable to find pending mmap info\n");
 	spin_unlock_bh(&rxe->pending_lock);
 	ret = -EINVAL;
 	goto done;
 
 found_it:
-	list_del_init(&ip->pending_mmaps);
-	spin_unlock_bh(&rxe->pending_lock);
-
-	ret = remap_vmalloc_range(vma, ip->obj, 0);
-	if (ret) {
-		pr_err("err %d from remap_vmalloc_range\n", ret);
+	/*
+	 * Increment refcount and check whether it is being freed atm while
+	 * holding lock to prevent UAF
+	 */
+	if (!kref_get_unless_zero(&ip->ref)) {
+		spin_unlock_bh(&rxe->pending_lock);
+		ret = -ENXIO;
 		goto done;
 	}
 
+	list_del_init(&ip->pending_mmaps);
+	spin_unlock_bh(&rxe->pending_lock);
+
 	vma->vm_ops = &rxe_vm_ops;
 	vma->vm_private_data = ip;
-	rxe_vma_open(vma);
+
+	ret = remap_vmalloc_range(vma, ip->obj, 0);
+	if (ret) {
+		vma->vm_private_data = NULL;
+		vma->vm_ops = NULL;
+		kref_put(&ip->ref, rxe_mmap_release);
+		rxe_dbg_dev(rxe, "err %d from remap_vmalloc_range\n", ret);
+		goto done;
+	}
+
 done:
 	return ret;
 }

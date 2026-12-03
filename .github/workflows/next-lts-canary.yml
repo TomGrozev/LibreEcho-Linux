@@ -10,8 +10,8 @@ on:
   workflow_dispatch:
     inputs:
       next_lts:
-        description: Next LTS series, for example 6.18
-        default: "6.18"
+        description: Next LTS series, for example 7.4, or "latest" for the newest stable series
+        default: "latest"
       strict:
         description: Fail if any commit does not apply or the build fails
         type: boolean
@@ -34,7 +34,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Enough to reach the 6.1 branch point along the first-parent chain.
+          # Enough to reach the 6.18 branch point and the retired 6.1 line.
           fetch-depth: 1000
 
       - name: Install ARM32 build dependencies
@@ -49,7 +49,7 @@ jobs:
       - name: Replay and build
         shell: bash
         env:
-          NEXT_LTS: ${{ inputs.next_lts || '6.18' }}
+          NEXT_LTS: ${{ inputs.next_lts || 'latest' }}
           STRICT: ${{ inputs.strict && '--strict' || '' }}
         run: |
           set -euo pipefail

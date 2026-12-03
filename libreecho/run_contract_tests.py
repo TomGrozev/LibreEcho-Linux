@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TESTS = (
     "libreecho/test_targets.py",
     "libreecho/test_next_lts_canary.py",
+    "libreecho/test_radar_aic32x4_reset_polarity.py",
     "drivers/usb/musb/test_mt8163_console_diag_contract.py",
     "drivers/usb/musb/test_mt8163_role_switch_contract.py",
     "drivers/misc/test_amz_privacy_atomic_context.py",
@@ -29,7 +30,6 @@ TESTS = (
     "sound/soc/mediatek/mt8163/test_radar_puffin_volume_preservation.py",
     "sound/soc/mediatek/mt8163/test_radar_puffin_speaker_profile.py",
     "sound/soc/mediatek/mt8163/test_mt8163_wide_playback_contract.py",
-    "fs/proc/test_proc_map_files_null_mm_contract.py",
     "tools/mt8163_pstore_contract_test.py",
     "tools/mt8163_pstore_ramoops_contract_test.py",
     "tools/mt8163_mute_lamp_contract_test.py",
@@ -58,7 +58,9 @@ def main() -> int:
         for pattern in ("**/test_*.py", "tools/mt8163_*_test.py")
         for p in ROOT.glob(pattern)
         if not str(p.relative_to(ROOT)).startswith(
-            ("tools/testing/", "scripts/", "Documentation/")
+            # Upstream's own Python tests, not LibreEcho contracts.
+            ("tools/testing/", "scripts/", "Documentation/",
+             "tools/crypto/ccp/", "tools/power/cpupower/bindings/")
         )
     }
     unlisted = sorted(owned - set(TESTS))

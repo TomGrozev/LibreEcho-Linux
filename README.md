@@ -10,31 +10,33 @@ the historical 3.18 compatibility tree.
 > [LibreEcho-Linux-6.1](https://github.com/aslater3/LibreEcho-Linux-6.1), which
 > is a flat snapshot without upstream history
 > ([LibreEcho-Linux-6.1#53](https://github.com/aslater3/LibreEcho-Linux-6.1/issues/53)).
-> It builds the same kernel as LibreEcho-Linux-6.1 (same sources, same
-> configuration); the production pipeline still builds from LibreEcho-Linux-6.1
-> until the build is migrated here.
+> From release 0.15 this tree is on the Linux **6.18 LTS** line for every
+> target; the 0.14 line stays on 6.1.178 (`release/0.14.*`).
 
 ## Provenance and layout
 
 - Upstream: `https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git`
-- Branch point: `v6.1.178` (`dc5c83b7f5f83ea99aea5c771b1ec77458263a15`)
-- `main` is `v6.1.178` plus the LibreEcho commits, one per subsystem, replayed
-  from LibreEcho-Linux-6.1 `ac890a53b229`. The replayed tree matches that
-  snapshot except for unreferenced stale copies under
-  `arch/arm/boot/dts/mediatek/`, and upstream dotfiles (`.kunitconfig`,
-  `.yamllint`, `tools/testing/selftests/arm64/tags`) that were lost when the
-  snapshot was imported.
+- Branch point: `v6.18.58` (`2926d88bb7fc4608fd942453d929c39e4e5ec006`), with
+  later 6.18.y stable releases merged on top.
+- The LibreEcho commits, one per subsystem, were first replayed onto
+  `v6.1.178` from LibreEcho-Linux-6.1 `ac890a53b229`, then ported to
+  `v6.18.58` (PR #8, followed by one commit per area for 6.18 API changes).
+  Device trees are under `arch/arm/boot/dts/mediatek/` (the 6.18 layout).
+- The 6.1 line (release/0.15.0 up to `9661ed7b5c8a`) is kept as history: it
+  was merged with the 6.18 tree taking precedence, after every change on it
+  had been ported.
 - The MT8163 CONSYS connectivity stack (WMT/STP/BTIF, Wi-Fi, Bluetooth; about
   213k lines of vendor code) lives in
   [LibreEcho-mt8163-connectivity](https://github.com/aslater3/LibreEcho-mt8163-connectivity)
   and is included here as a `git subtree` at
-  `drivers/misc/mediatek/mt8163-connectivity`, from its `linux-6.1-in-tree`
-  branch. It is still built into the kernel, as in LibreEcho-Linux-6.1. Make
-  connectivity changes on that branch, then update the subtree:
+  `drivers/misc/mediatek/mt8163-connectivity`, from its `linux-6.18-in-tree`
+  branch (`linux-6.1-in-tree` serves the 0.14 line). It is built into the
+  kernel, as in LibreEcho-Linux-6.1. Make connectivity changes on that branch,
+  then update the subtree:
 
   ```sh
   git subtree pull --squash --prefix=drivers/misc/mediatek/mt8163-connectivity \
-    https://github.com/aslater3/LibreEcho-mt8163-connectivity linux-6.1-in-tree
+    https://github.com/aslater3/LibreEcho-mt8163-connectivity linux-6.18-in-tree
   ```
 
   The connectivity repository's `main` holds the out-of-tree module build,
@@ -43,7 +45,7 @@ the historical 3.18 compatibility tree.
 To list the LibreEcho changes:
 
 ```sh
-git log --first-parent --no-merges v6.1.178..main
+libreecho/next_lts_canary.sh --list-series | xargs -n1 git log -1 --oneline
 ```
 
 ## Stable updates
@@ -51,9 +53,9 @@ git log --first-parent --no-merges v6.1.178..main
 Stable releases are merged, not re-imported:
 
 ```sh
-git fetch https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git tag v6.1.N
-git checkout -b fix/linux-6.1.N main
-git merge --no-ff v6.1.N
+git fetch https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git tag v6.18.N
+git checkout -b fix/linux-6.18.N origin/release/X.Y.Z
+git merge --no-ff v6.18.N
 ```
 
 The merge still needs conflict review, the full ARM32 build and contract
@@ -62,8 +64,8 @@ checks, and hardware acceptance where relevant. Renovate's
 
 ## Production kernel parity
 
-Until a functional change is intended, this tree must build exactly the
-production kernel. `.github/workflows/parity.yml` runs
+On the 6.1 line this tree had to build exactly the production kernel.
+`.github/workflows/parity.yml` runs
 `libreecho/parity_check.sh`, which builds this tree and the LibreEcho-Linux-6.1
 revision pinned in `libreecho/parity.json` with pinned build metadata and
 requires a byte-identical `zImage`, DTBs, `System.map` and `.config`:
@@ -77,13 +79,20 @@ libreecho/parity_check.sh ref
 When an intended functional change lands, move or remove the pin in the same
 pull request.
 
+The 6.18 line cannot be byte-identical to the 6.1 reference, so this job
+fails on it until the pin moves to an accepted 6.18 build (or the job is
+retired); that decision is tracked in aslater3/LibreEcho#394.
+
 ## Next LTS canary
 
 `.github/workflows/next-lts-canary.yml` runs `libreecho/next_lts_canary.sh`
-every night. The script replays the LibreEcho commits onto the latest 6.18.y
-release and reports which ones apply cleanly. The connectivity subtree is not
-replayed; the connectivity repository runs its own nightly compile canary
-against the same release.
+every night. The script replays the LibreEcho 6.18 commits onto the newest
+stable release (or a given next-LTS series) and reports which ones apply
+cleanly. Only commits that descend from the 6.18 branch point are replayed,
+so the retired 6.1 line is excluded however often it is merged. The
+connectivity subtree is staged as it is at HEAD rather than replayed, and
+commits that only touch it are skipped; the connectivity repository runs its
+own nightly compile canary.
 
 The tree is not a claim that the MT8163 changes are upstream-ready. A clean
 kernel source baseline does not by itself constitute a complete boot image or
@@ -120,7 +129,7 @@ and packaging live in the separate `LibreEcho-Platform` tooling repository.
 The production pipeline must pass this repository as `LIBREECHO_KERNEL_SRC`
 and pass the separate tooling repository as `LIBREECHO_TOOLING_SRC`. Do not use
 the tooling repository as the kernel source: it contains a Linux 3.18 tree and
-will produce incompatible DTC/build results when used as a 6.1 source.
+will produce incompatible DTC/build results when used as a 6.18 source.
 
 Use an external output directory, for example:
 
@@ -141,7 +150,8 @@ This repository must not be used to flash a device directly.
 
 `libreecho/targets.json` maps `radar_puffin` and `biscuit` to their kernel
 `defconfig` and `dtb`. Both currently use `mt8163_arm32_defconfig` and
-`libreecho-radar-puffin.dtb`: this is deliberate build parity, **not Biscuit
+`mediatek/libreecho-radar-puffin.dtb` (built as
+`arch/arm/boot/dts/mediatek/libreecho-radar-puffin.dtb`): this is deliberate build parity, **not Biscuit
 hardware acceptance**. Biscuit will get its own reviewed DTS and hardware
 validation in a later change; no new DTS or audio/config fragments are added here.
 

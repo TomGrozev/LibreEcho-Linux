@@ -49,6 +49,7 @@ static bool __init mediatek_smp_init(void)
 
 static const char * const mediatek_board_dt_compat[] = {
 	"mediatek,mt2701",
+	"mediatek,mt6572",
 	"mediatek,mt8163",
 	"mediatek,mt6589",
 	"mediatek,mt6592",
