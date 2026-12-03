@@ -88,8 +88,11 @@ retired); that decision is tracked in aslater3/LibreEcho#394.
 `.github/workflows/next-lts-canary.yml` runs `libreecho/next_lts_canary.sh`
 every night. The script replays the LibreEcho 6.18 commits onto the newest
 stable release (or a given next-LTS series) and reports which ones apply
-cleanly. The retired 6.1 line is excluded. The connectivity subtree is not
-replayed; the connectivity repository runs its own nightly compile canary.
+cleanly. Only commits that descend from the 6.18 branch point are replayed,
+so the retired 6.1 line is excluded however often it is merged. The
+connectivity subtree is staged as it is at HEAD rather than replayed, and
+commits that only touch it are skipped; the connectivity repository runs its
+own nightly compile canary.
 
 The tree is not a claim that the MT8163 changes are upstream-ready. A clean
 kernel source baseline does not by itself constitute a complete boot image or
