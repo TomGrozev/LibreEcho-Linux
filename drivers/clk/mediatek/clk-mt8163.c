@@ -469,7 +469,7 @@ static const struct mtk_gate_regs infra1_cg_regs = {
 		.ops = &mtk_clk_gate_ops_setclr,		\
 	}
 
-static const struct mtk_gate infra_clks[] __initconst = {
+static const struct mtk_gate infra_clks[] = {
 	/* INFRA0 */
 	GATE_ICG0(CLK_INFRA_PMIC_TMR, "infra_pmic_tmr", "clk26m", 0),
 	GATE_ICG0(CLK_INFRA_PMIC_AP, "infra_pmic_ap", "clk26m", 1),
@@ -596,7 +596,7 @@ static struct mtk_gate_regs mfg_cg_regs = {
 		.ops = &mtk_clk_gate_ops_setclr,		\
 	}
 
-static struct mtk_gate mfg_clks[] __initdata = {
+static struct mtk_gate mfg_clks[] = {
 	GATE_MFG(CLK_MFG_FF, "mfg_ff", "mfg_sel", 0),
 	GATE_MFG(CLK_MFG_DW, "mfg_dw", "mfg_sel", 1),
 	GATE_MFG(CLK_MFG_TX, "mfg_tx", "mfg_sel", 2),
@@ -618,7 +618,7 @@ static struct mtk_gate_regs img_cg_regs = {
 		.ops = &mtk_clk_gate_ops_setclr,		\
 	}
 
-static struct mtk_gate img_clks[] __initdata = {
+static struct mtk_gate img_clks[] = {
 	GATE_IMG(CLK_IMG_LARB2_SMI, "img_larb2_smi", "mm_sel", 0),
 	GATE_IMG(CLK_IMG_JPGENC, "img_jpgenc", "mm_sel", 4),
 	GATE_IMG(CLK_IMG_CAM_SMI, "img_cam_smi", "mm_sel", 5),
@@ -658,7 +658,7 @@ static struct mtk_gate_regs mm1_cg_regs = {
 		.ops = &mtk_clk_gate_ops_setclr,		\
 	}
 
-static struct mtk_gate mm_clks[] __initdata = {
+static struct mtk_gate mm_clks[] = {
 	/* MM0 */
 	GATE_MM0(CLK_MM_SMI_COMMON, "mm_smi_comoon", "mm_sel", 0),
 	GATE_MM0(CLK_MM_SMI_LARB0, "mm_smi_larb0", "mm_sel", 1),
@@ -741,7 +741,7 @@ static struct mtk_gate_regs vdec1_cg_regs = {
 		.ops = &mtk_clk_gate_ops_setclr_inv,		\
 	}
 
-static struct mtk_gate vdec_clks[] __initdata = {
+static struct mtk_gate vdec_clks[] = {
 	GATE_VDEC0(CLK_VDEC_CKEN, "vdec_cken", "vdec_sel", 0),
 	GATE_VDEC1(CLK_VDEC_LARB_CKEN, "vdec_larb_cken", "mm_sel", 0),
 };
@@ -761,7 +761,7 @@ static struct mtk_gate_regs venc_cg_regs = {
 		.ops = &mtk_clk_gate_ops_setclr_inv,		\
 	}
 
-static struct mtk_gate venc_clks[] __initdata = {
+static struct mtk_gate venc_clks[] = {
 	GATE_VENC(CLK_VENC_CKE0, "venc_cke0", "mm_sel", 0),
 	GATE_VENC(CLK_VENC_CKE1, "venc_cke1", "mm_sel", 4),
 	GATE_VENC(CLK_VENC_CKE2, "venc_cke2", "mm_sel", 8),
@@ -793,7 +793,7 @@ static struct mtk_gate_regs audio_cg_regs = {
 		.ops = &mtk_clk_gate_ops_no_setclr_inv,			\
 	}
 
-static struct mtk_gate audio_clks[] __initdata = {
+static struct mtk_gate audio_clks[] = {
 	GATE_AUD(CLK_AUDIO_AFE, "aud_afe", "audio_sel", 2),
 	GATE_AUD(CLK_AUDIO_I2S, "aud_i2s", "clk_null", 6),
 	GATE_AUD(CLK_AUDIO_22M, "aud_22m", "aud_1_sel", 8),
