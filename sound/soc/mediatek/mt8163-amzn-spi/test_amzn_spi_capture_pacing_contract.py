@@ -10,7 +10,7 @@ kworker (kworker/0:xH+amznspi, wchan=amzn_spi_data_read) and added a constant
 
 This contract asserts:
 
-1. The pacing sleep uses usleep_idle_range() (TASK_IDLE: uninterruptible, but
+1. The pacing sleep uses usleep_range_idle() (TASK_IDLE: uninterruptible, but
    neither counted toward loadavg nor reported as D).
 2. The capture loop has no other TASK_UNINTERRUPTIBLE timed sleep.
 
@@ -44,8 +44,8 @@ def function_body(text, signature):
 def main():
     body = function_body(DRIVER.read_text(), "static void amzn_spi_data_read(struct work_struct *work)")
     failures = []
-    if not re.search(r"\busleep_idle_range\(\s*SPI_READ_WAIT_MIN_US - elapsed_us,\s*SPI_READ_WAIT_MAX_US - elapsed_us\)", body):
-        failures.append("capture pacing sleep must be usleep_idle_range(SPI_READ_WAIT_MIN_US - elapsed_us, SPI_READ_WAIT_MAX_US - elapsed_us)")
+    if not re.search(r"\busleep_range_idle\(\s*SPI_READ_WAIT_MIN_US - elapsed_us,\s*SPI_READ_WAIT_MAX_US - elapsed_us\)", body):
+        failures.append("capture pacing sleep must be usleep_range_idle(SPI_READ_WAIT_MIN_US - elapsed_us, SPI_READ_WAIT_MAX_US - elapsed_us)")
     for call in UNINTERRUPTIBLE_SLEEPS:
         if re.search(rf"\b{call}\s*\(", body):
             failures.append(f"amzn_spi_data_read() must not use TASK_UNINTERRUPTIBLE sleep {call}()")
