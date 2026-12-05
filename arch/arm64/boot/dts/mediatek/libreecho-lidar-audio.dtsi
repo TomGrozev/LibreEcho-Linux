@@ -104,6 +104,8 @@
 		libreecho,mono-left;
 		/* Replay the DAC biquad crossover on every DAC power-up */
 		libreecho,dac-biquad-replay;
+		/* Keep the page-selector cache and the powered-driver wait */
+		libreecho,lidar-codec-quirks;
 	};
 };
 

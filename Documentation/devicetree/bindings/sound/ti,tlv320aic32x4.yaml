@@ -73,6 +73,14 @@ properties:
       their coefficients with the pass-through defaults.
     type: boolean
 
+  libreecho,lidar-codec-quirks:
+    description: |
+      Keep the regmap cache so the page-selector register survives page
+      switches, and wait for a powered driver before unmuting it. Set this
+      on boards that must reach the codec's page-0 registers after a visit
+      to the DSP coefficient pages, which read back as page 0 without it.
+    type: boolean
+
 required:
   - compatible
   - reg
