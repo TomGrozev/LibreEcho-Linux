@@ -112,6 +112,17 @@ config USB_MUSB_MEDIATEK
 	select GENERIC_PHY
 	select USB_ROLE_SWITCH
 
+config USB_MUSB_MEDIATEK_LIDAR
+	bool "MediaTek MT8167/MT8516 Lidar quirks"
+	depends on USB_MUSB_MEDIATEK
+	default n
+	help
+	  Keep isochronous IN transfers on the PIO path on the MT8167 and
+	  MT8516 controllers, whose Inventra DMA engine cannot service them,
+	  and defer gadget RX handling to a worker when a packet arrives
+	  while a request completes.  The LibreEcho Lidar board needs both;
+	  Radar Puffin and Biscuit must leave this off.
+
 config USB_MUSB_POLARFIRE_SOC
 	tristate "Microchip PolarFire SoC platforms"
 	depends on ARCH_MICROCHIP_POLARFIRE || COMPILE_TEST

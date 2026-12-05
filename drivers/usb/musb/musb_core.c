@@ -2535,12 +2535,17 @@ musb_init_controller(struct device *dev, int nIrq, void __iomem *ctrl)
 		if (status < 0)
 			goto fail3;
 		status = musb_platform_set_mode(musb, MUSB_HOST);
+		if (status < 0)
+			musb_host_cleanup(musb);
 		break;
 	case MUSB_PERIPHERAL:
 		status = musb_gadget_setup(musb);
 		if (status < 0)
 			goto fail3;
 		status = musb_platform_set_mode(musb, MUSB_PERIPHERAL);
+		/* fail3 frees musb; a gadget left on the UDC bus would dangle. */
+		if (status < 0)
+			musb_gadget_cleanup(musb);
 		break;
 	case MUSB_OTG:
 		status = musb_host_setup(musb, plat->power);
@@ -2552,6 +2557,10 @@ musb_init_controller(struct device *dev, int nIrq, void __iomem *ctrl)
 			goto fail3;
 		}
 		status = musb_platform_set_mode(musb, MUSB_OTG);
+		if (status < 0) {
+			musb_gadget_cleanup(musb);
+			musb_host_cleanup(musb);
+		}
 		break;
 	default:
 		dev_err(dev, "unsupported port mode %d\n", musb->port_mode);
@@ -2822,6 +2831,10 @@ static int musb_suspend(struct device *dev)
 		;
 	musb->flush_irq_work = false;
 
+#if IS_ENABLED(CONFIG_USB_MUSB_MEDIATEK_LIDAR)
+	musb_gadget_disable_rx_kicks(musb);
+#endif
+
 	if (!(musb->ops->quirks & MUSB_PRESERVE_SESSION))
 		musb_writeb(musb->mregs, MUSB_DEVCTL, 0);
 
@@ -2870,6 +2883,9 @@ static int musb_resume(struct device *dev)
 	if ((devctl & mask) != (musb->context.devctl & mask))
 		musb->port1_status = 0;
 
+#if IS_ENABLED(CONFIG_USB_MUSB_MEDIATEK_LIDAR)
+	musb_gadget_enable_rx_kicks(musb);
+#endif
 	musb_enable_interrupts(musb);
 	musb_platform_enable(musb);
 
