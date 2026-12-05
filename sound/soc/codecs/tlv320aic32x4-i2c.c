@@ -17,10 +17,15 @@
 
 static int aic32x4_i2c_probe(struct i2c_client *i2c)
 {
+	struct regmap_config config = aic32x4_regmap_config;
 	struct regmap *regmap;
 	enum aic32x4_type type;
 
-	regmap = devm_regmap_init_i2c(i2c, &aic32x4_regmap_config);
+	if (!of_property_read_bool(i2c->dev.of_node,
+				   "libreecho,lidar-codec-quirks"))
+		config.cache_type = REGCACHE_NONE;
+
+	regmap = devm_regmap_init_i2c(i2c, &config);
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
 

@@ -72,6 +72,7 @@ struct aic32x4_priv {
 	bool defer_playback_unmute;
 	bool playback_mono;
 	bool playback_active;
+	bool lidar_codec_quirks;
 	struct mutex diag_lock;
 
 	struct clk_bulk_data clks[AIC32X4_NUM_CLKS];
@@ -82,8 +83,14 @@ struct aic32x4_priv {
  * has applied the gain, not on the next 100 ms tick. Same 2.2 s ceiling. */
 #define AIC32X4_GAIN_APPLIED_POLL_US	5000
 #define AIC32X4_GAIN_APPLIED_RETRIES	440
-#define AIC32X4_GAIN_APPLIED_MONO	BIT(6)
-#define AIC32X4_GAIN_APPLIED_STEREO	(BIT(7) | BIT(6))
+#define AIC32X4_GAIN_APPLIED_HPL	BIT(7)
+#define AIC32X4_GAIN_APPLIED_HPR	BIT(6)
+#define AIC32X4_GAIN_APPLIED_MONO	AIC32X4_GAIN_APPLIED_HPR
+#define AIC32X4_GAIN_APPLIED_STEREO	(AIC32X4_GAIN_APPLIED_HPL | \
+					 AIC32X4_GAIN_APPLIED_HPR)
+/* P1_R9 output-driver power bits (SLAA557 5.3.7, 5.3.37). */
+#define AIC32X4_OUTPWR_HPL		BIT(5)
+#define AIC32X4_OUTPWR_HPR		BIT(4)
 
 /* Read-only sequencing markers: final register values do not prove that
  * the analogue gain ramp saw the same clock/power sequence as 3.18. */
@@ -1269,6 +1276,13 @@ static bool aic32x4_volatile_reg(struct device *dev, unsigned int reg)
 		return true;
 	if (reg >= AIC32X4_ADC_FLAG && reg <= AIC32X4_DAC_FLAG2)
 		return true;
+	/* Digital input setup and SCLK control clear or read back their own bits. */
+	if (reg == AIC32X4_DINCTL || reg == AIC32X4_SCLKCTL)
+		return true;
+	/* P0_R46/47 and P1_R62 are write-only sequencing markers. */
+	if (reg == AIC32X4_REG(0, 46) || reg == AIC32X4_REG(0, 47) ||
+	    reg == AIC32X4_REG(1, 62))
+		return true;
 	/* Beep control P0_R71: bit 7 clears itself once the beep finishes. */
 	if (reg == AIC32X4_REG(0, 71))
 		return true;
@@ -1720,6 +1734,7 @@ static int aic32x4_apply_playback_mute(struct snd_soc_component *component,
 	unsigned int unmute_state;
 	unsigned int retry = 0;
 	int status;
+	int outpwr;
 	int ret;
 
 	/* Match the working 3.18 sequence: assert the physical gate before
@@ -1752,10 +1767,26 @@ static int aic32x4_apply_playback_mute(struct snd_soc_component *component,
 		gain_ready_mask = AIC32X4_GAIN_APPLIED_STEREO;
 	}
 
+	/*
+	 * The gain-applied flag of a powered-down headphone driver never
+	 * sets. A line-out-only board would then hold the DAC muted for the
+	 * full timeout on every unmute, so wait only on powered drivers.
+	 */
+	if (aic32x4->lidar_codec_quirks) {
+		outpwr = snd_soc_component_read(component, AIC32X4_OUTPWRCTL);
+		if (outpwr < 0)
+			return aic32x4_playback_fail_closed(component, outpwr);
+		if (!(outpwr & AIC32X4_OUTPWR_HPL))
+			gain_ready_mask &= ~AIC32X4_GAIN_APPLIED_HPL;
+		if (!(outpwr & AIC32X4_OUTPWR_HPR))
+			gain_ready_mask &= ~AIC32X4_GAIN_APPLIED_HPR;
+	}
+
 	status = snd_soc_component_read(component, AIC32X4_GAIN_APPLIED);
 	if (status < 0)
 		return aic32x4_playback_fail_closed(component, status);
-	while ((status & gain_ready_mask) != gain_ready_mask &&
+	while (gain_ready_mask &&
+	       (status & gain_ready_mask) != gain_ready_mask &&
 	       retry < AIC32X4_GAIN_APPLIED_RETRIES) {
 		usleep_range(AIC32X4_GAIN_APPLIED_POLL_US,
 			     AIC32X4_GAIN_APPLIED_POLL_US + 1000);
@@ -1764,10 +1795,11 @@ static int aic32x4_apply_playback_mute(struct snd_soc_component *component,
 			return aic32x4_playback_fail_closed(component, status);
 		retry++;
 	}
-	if ((status & gain_ready_mask) != gain_ready_mask)
+	if (gain_ready_mask &&
+	    (status & gain_ready_mask) != gain_ready_mask)
 		dev_warn(component->dev,
-			 "DAC gain-applied timeout (state=%x mask=%x); continuing unmute\n",
-			 status, gain_ready_mask);
+			 "headphone gain-applied timeout (state=%x mask=%x) after %u polls; continuing unmute\n",
+			 status, gain_ready_mask, retry);
 
 	/* The mono codec state is 0x08, as in the working 3.18 driver. */
 	ret = snd_soc_component_write(component, AIC32X4_DACMUTE,
@@ -2408,6 +2440,9 @@ int aic32x4_probe(struct device *dev, struct regmap *regmap,
 	mutex_init(&aic32x4->diag_lock);
 
 	dev_set_drvdata(dev, aic32x4);
+
+	aic32x4->lidar_codec_quirks =
+		of_property_read_bool(np, "libreecho,lidar-codec-quirks");
 
 	if (np) {
 		ret = aic32x4_parse_dt(aic32x4, np);

@@ -24,6 +24,9 @@ static int aic32x4_spi_probe(struct spi_device *spi)
 	config.reg_bits = 7;
 	config.pad_bits = 1;
 	config.read_flag_mask = 0x01;
+	if (!of_property_read_bool(spi->dev.of_node,
+				   "libreecho,lidar-codec-quirks"))
+		config.cache_type = REGCACHE_NONE;
 
 	regmap = devm_regmap_init_spi(spi, &config);
 	if (IS_ERR(regmap))
