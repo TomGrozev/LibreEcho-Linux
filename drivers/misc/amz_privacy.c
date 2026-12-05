@@ -15,6 +15,7 @@
 #include <linux/device.h>
 #include <linux/gpio/consumer.h>
 #include <linux/input.h>
+#include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -29,9 +30,11 @@
 struct amz_privacy {
 	struct device *dev;
 	struct gpio_desc *privacy_gpio;
+	struct gpio_desc *privacy_state_gpio;
 	struct gpio_desc *bright_state_gpio;
 	struct gpio_desc *public_hw_state_gpio;
 	struct priv_cb_data *callbacks[PRIV_CB_MAX];
+	bool state_input;
 	bool disabled;
 	bool hw_latch;
 	bool input_handler_registered;
@@ -139,6 +142,8 @@ static int __amz_priv_trigger(struct amz_privacy *priv, int on)
 
 	if (priv->disabled)
 		return 0;
+	if (priv->state_input)
+		return -EOPNOTSUPP;
 
 	on &= 1;
 
@@ -380,6 +385,9 @@ static ssize_t privacy_trigger_store(struct device *dev,
 	struct amz_privacy *priv = dev_get_drvdata(dev);
 	int value;
 
+	if (priv->state_input)
+		return -EOPNOTSUPP;
+
 	if (kstrtoint(buf, 10, &value))
 		return -EPERM;
 
@@ -440,6 +448,9 @@ static ssize_t shutdown_dialog_state_store(struct device *dev,
 {
 	struct amz_privacy *priv = dev_get_drvdata(dev);
 	int value;
+
+	if (priv->state_input)
+		return -EOPNOTSUPP;
 
 	if (kstrtoint(buf, 10, &value))
 		return -EPERM;
@@ -505,7 +516,7 @@ static ssize_t mute_lamp_show(struct device *dev, struct device_attribute *attr,
 
 	/* Not supported on a latched board: a value here would claim a lamp this
 	   control cannot drive. */
-	if (priv->hw_latch)
+	if (priv->hw_latch || priv->state_input)
 		return -EOPNOTSUPP;
 
 	return sysfs_emit(buf, "%d\n", priv->mute_lamp ? 1 : 0);
@@ -518,6 +529,9 @@ static ssize_t mute_lamp_store(struct device *dev,
 	struct amz_privacy *priv = dev_get_drvdata(dev);
 	bool on;
 	int ret;
+
+	if (priv->state_input)
+		return -EOPNOTSUPP;
 
 	ret = kstrtobool(buf, &on);
 	if (ret)
@@ -615,13 +629,34 @@ static int amz_privacy_preserve_output(struct gpio_desc *gpio)
 	return gpiod_direction_output_raw(gpio, value);
 }
 
+/*
+ * The privacy switch is a hardware latch state line on boards whose switch is
+ * read-only: userspace learns the state from the interrupt, and the switch, not
+ * software, owns it.
+ */
+static irqreturn_t amz_privacy_state_irq(int irq, void *data)
+{
+	struct amz_privacy *priv = data;
+	int value;
+
+	mutex_lock(&amz_privacy_lock);
+	value = gpiod_get_value_cansleep(priv->privacy_state_gpio);
+	if (value >= 0 && value != priv->cur_priv) {
+		priv->cur_priv = value;
+		amz_privacy_notify(priv, "privacy_state");
+	}
+	mutex_unlock(&amz_privacy_lock);
+
+	return IRQ_HANDLED;
+}
+
 static int amz_privacy_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct amz_privacy *priv;
 	bool initially_private = false;
 	u32 hw_latch = 0;
-	int ret;
+	int ret, irq;
 
 	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
 	if (!priv)
@@ -630,6 +665,24 @@ static int amz_privacy_probe(struct platform_device *pdev)
 	priv->dev = dev;
 	device_property_read_u32(dev, "hw_latch", &hw_latch);
 	priv->hw_latch = !!hw_latch;
+
+	priv->privacy_state_gpio = amz_privacy_get_optional_gpio(
+		dev, "privacy-state", GPIOD_IN, "amz-privacy-state");
+	if (IS_ERR(priv->privacy_state_gpio))
+		return dev_err_probe(dev, PTR_ERR(priv->privacy_state_gpio),
+				     "failed to get privacy-state GPIO\n");
+
+	if (priv->privacy_state_gpio) {
+		ret = gpiod_get_value_cansleep(priv->privacy_state_gpio);
+		if (ret < 0)
+			return dev_err_probe(
+				dev, ret,
+				"failed to read privacy-state GPIO\n");
+		priv->state_input = true;
+		priv->cur_priv = !!ret;
+		priv->hw_latch = false;
+		goto skip_outputs;
+	}
 
 	priv->privacy_gpio = devm_gpiod_get(dev, NULL, GPIOD_ASIS);
 	if (IS_ERR(priv->privacy_gpio))
@@ -688,6 +741,7 @@ static int amz_privacy_probe(struct platform_device *pdev)
 		initially_private = !ret;
 	}
 
+skip_outputs:
 	platform_set_drvdata(pdev, priv);
 
 	mutex_lock(&amz_privacy_lock);
@@ -723,21 +777,63 @@ static int amz_privacy_probe(struct platform_device *pdev)
 		}
 	}
 
+	if (priv->state_input) {
+		irq = gpiod_to_irq(priv->privacy_state_gpio);
+		if (irq < 0) {
+			sysfs_remove_group(&dev->kobj, &amz_privacy_group);
+			mutex_lock(&amz_privacy_lock);
+			amz_privacy_data = NULL;
+			mutex_unlock(&amz_privacy_lock);
+			return dev_err_probe(
+				dev, irq, "failed to map privacy-state IRQ\n");
+		}
+
+		ret = devm_request_threaded_irq(
+			dev, irq, NULL, amz_privacy_state_irq,
+			IRQF_TRIGGER_FALLING | IRQF_TRIGGER_RISING |
+				IRQF_ONESHOT,
+			DRIVER_NAME, priv);
+		if (ret) {
+			sysfs_remove_group(&dev->kobj, &amz_privacy_group);
+			mutex_lock(&amz_privacy_lock);
+			amz_privacy_data = NULL;
+			mutex_unlock(&amz_privacy_lock);
+			return dev_err_probe(
+				dev, ret,
+				"failed to request privacy-state IRQ\n");
+		}
+
+		/*
+		 * The line may have moved between the probe-time read and the
+		 * handler going live; resample now that edges are delivered, so
+		 * privacy_state never reports the stale level.
+		 */
+		amz_privacy_state_irq(irq, priv);
+	}
+
 	/*
 	 * Registered last: by this point the device can accept a toggle. A
 	 * failure here is not fatal -- privacy still works from sysfs and the
 	 * boot state is correct, only the key stops toggling it -- so say so
 	 * and carry on rather than refusing to probe.
 	 */
-	ret = input_register_handler(&amz_privacy_input_handler);
-	if (ret) {
-		dev_warn(dev, "mute key handler not registered (%d); the button cannot leave privacy\n",
-			 ret);
-	} else {
-		priv->input_handler_registered = true;
-		dev_info(dev, "registered (hardware latch %s, mute key bound)\n",
-			 priv->hw_latch ? "enabled" : "disabled");
+	/* A read-only state line has no key to bind: the switch owns the state. */
+	if (!priv->state_input) {
+		ret = input_register_handler(&amz_privacy_input_handler);
+		if (ret)
+			dev_warn(dev, "mute key handler not registered (%d); the button cannot leave privacy\n",
+				 ret);
+		else
+			priv->input_handler_registered = true;
 	}
+
+	if (priv->state_input)
+		dev_info(dev, "registered (read-only privacy-state input, initial state %s)\n",
+			 priv->cur_priv ? "private" : "public");
+	else
+		dev_info(dev, "registered (hardware latch %s, mute key %s)\n",
+			 priv->hw_latch ? "enabled" : "disabled",
+			 priv->input_handler_registered ? "bound" : "unbound");
 	return 0;
 }
 

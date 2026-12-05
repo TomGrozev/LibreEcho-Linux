@@ -143,7 +143,7 @@ def main():
             )
         if not re.search(
             r"input_register_handler\(&amz_privacy_input_handler\);\s*"
-            r"if\s*\(ret\).*?else\s*\{\s*"
+            r"if\s*\(ret\).*?else\s*\{?\s*"
             r"priv->input_handler_registered\s*=\s*true;",
             probe,
             re.DOTALL,
