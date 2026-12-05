@@ -129,17 +129,30 @@ def main():
     probe = function_body(text, "static int amz_privacy_probe(")
     if probe is None:
         failures.append("amz_privacy_probe() not found")
-    elif not re.search(
-        r"amz_privacy_preserve_output\(priv->privacy_gpio\).*?"
-        r"gpiod_get_raw_value_cansleep\(priv->privacy_gpio\).*?"
-        r"priv->cur_priv\s*=\s*!!ret",
-        probe,
-        re.DOTALL,
-    ):
-        failures.append(
-            "amz_privacy_probe() must initialize cur_priv from the preserved "
-            "privacy GPIO"
-        )
+    else:
+        if not re.search(
+            r"amz_privacy_preserve_output\(priv->privacy_gpio\).*?"
+            r"gpiod_get_raw_value_cansleep\(priv->privacy_gpio\).*?"
+            r"priv->cur_priv\s*=\s*!!ret",
+            probe,
+            re.DOTALL,
+        ):
+            failures.append(
+                "amz_privacy_probe() must initialize cur_priv from the "
+                "preserved privacy GPIO"
+            )
+        if not re.search(
+            r"input_register_handler\(&amz_privacy_input_handler\);\s*"
+            r"if\s*\(ret\).*?else\s*\{\s*"
+            r"priv->input_handler_registered\s*=\s*true;",
+            probe,
+            re.DOTALL,
+        ):
+            failures.append(
+                "amz_privacy_probe() must set input_handler_registered after "
+                "input_register_handler() succeeds, so remove knows to "
+                "unregister it"
+            )
 
     worker = function_body(text, "static void amz_privacy_toggle_work(")
     if worker is None:
@@ -163,11 +176,21 @@ def main():
     remove = function_body(text, "static void amz_privacy_remove(")
     if remove is None:
         failures.append("amz_privacy_remove() not found")
-    elif "cancel_work_sync" not in remove:
-        failures.append(
-            "amz_privacy_remove() does not cancel_work_sync() the toggle, so a "
-            "queued press could run against a device being removed"
-        )
+    else:
+        if "cancel_work_sync" not in remove:
+            failures.append(
+                "amz_privacy_remove() does not cancel_work_sync() the toggle, "
+                "so a queued press could run against a device being removed"
+            )
+        if not re.search(
+            r"if\s*\(priv->input_handler_registered\)\s*"
+            r"input_unregister_handler\(&amz_privacy_input_handler\);",
+            remove,
+        ):
+            failures.append(
+                "amz_privacy_remove() must unregister the mute key handler "
+                "exactly when input_handler_registered is set"
+            )
 
     if failures:
         print("amz_privacy atomic-context contract: FAIL")

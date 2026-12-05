@@ -115,7 +115,8 @@ static int amz_privacy_assert_latch(struct amz_privacy *priv)
 	 * (raw low), then release the privacy trigger (raw low).
 	 */
 	while (retries--) {
-		value = gpiod_get_raw_value_cansleep(priv->public_hw_state_gpio);
+		value = gpiod_get_raw_value_cansleep(
+			priv->public_hw_state_gpio);
 		if (value < 0)
 			return value;
 		if (!value)
@@ -123,8 +124,9 @@ static int amz_privacy_assert_latch(struct amz_privacy *priv)
 		usleep_range(10000, 11000);
 	}
 	if (value)
-		return dev_err_probe(priv->dev, -ETIMEDOUT,
-				     "privacy latch acknowledgement timed out\n");
+		return dev_err_probe(
+			priv->dev, -ETIMEDOUT,
+			"privacy latch acknowledgment timed out\n");
 
 	gpiod_set_raw_value_cansleep(priv->privacy_gpio, 0);
 	return 0;
@@ -280,20 +282,20 @@ static void amz_privacy_input_disconnect(struct input_handle *handle)
 static const struct input_device_id amz_privacy_ids[] = {
 	{
 		.flags = INPUT_DEVICE_ID_MATCH_EVBIT |
-				 INPUT_DEVICE_ID_MATCH_KEYBIT,
+			 INPUT_DEVICE_ID_MATCH_KEYBIT,
 		.evbit = { BIT_MASK(EV_KEY) },
 		.keybit = { [BIT_WORD(KEY_MUTE)] = BIT_MASK(KEY_MUTE) },
 	},
-	{ },
+	{},
 };
 MODULE_DEVICE_TABLE(input, amz_privacy_ids);
 
 static struct input_handler amz_privacy_input_handler = {
-	.event		= amz_privacy_input_event,
-	.connect	= amz_privacy_input_connect,
-	.disconnect	= amz_privacy_input_disconnect,
-	.name		= "amz_privacy",
-	.id_table	= amz_privacy_ids,
+	.event = amz_privacy_input_event,
+	.connect = amz_privacy_input_connect,
+	.disconnect = amz_privacy_input_disconnect,
+	.name = "amz_privacy",
+	.id_table = amz_privacy_ids,
 };
 
 int amz_priv_trigger(int on)
@@ -487,8 +489,8 @@ static DEVICE_ATTR(privacy_trigger, 0664, privacy_trigger_show,
 		   privacy_trigger_store);
 static DEVICE_ATTR_RO(privacy_state);
 static DEVICE_ATTR_RO(privacy_timer_on);
-static DEVICE_ATTR(shutdown_dialog_state, 0664,
-		   shutdown_dialog_state_show, shutdown_dialog_state_store);
+static DEVICE_ATTR(shutdown_dialog_state, 0664, shutdown_dialog_state_show,
+		   shutdown_dialog_state_store);
 static DEVICE_ATTR(power_button_state, 0664, power_button_state_show, NULL);
 
 /*
@@ -496,8 +498,8 @@ static DEVICE_ATTR(power_button_state, 0664, power_button_state_show, NULL);
  * software mute can light the button's lamp. 1 lights it, 0 clears it; while the
  * hardware latch is engaged the button owns the lamp and 0 is refused.
  */
-static ssize_t mute_lamp_show(struct device *dev,
-			      struct device_attribute *attr, char *buf)
+static ssize_t mute_lamp_show(struct device *dev, struct device_attribute *attr,
+			      char *buf)
 {
 	struct amz_privacy *priv = dev_get_drvdata(dev);
 
@@ -510,8 +512,8 @@ static ssize_t mute_lamp_show(struct device *dev,
 }
 
 static ssize_t mute_lamp_store(struct device *dev,
-			       struct device_attribute *attr,
-			       const char *buf, size_t count)
+			       struct device_attribute *attr, const char *buf,
+			       size_t count)
 {
 	struct amz_privacy *priv = dev_get_drvdata(dev);
 	bool on;
@@ -565,7 +567,7 @@ out:
 
 /*
  * Group-writable like the driver's other controls: the mute daemon may hold
- * access through group ownership rather than running as root, and a 0644
+ * access through group ownership rather than running as root, and a 0664
  * attribute would then refuse the write that lights the lamp.
  */
 static DEVICE_ATTR(mute_lamp, 0664, mute_lamp_show, mute_lamp_store);
@@ -588,9 +590,10 @@ static const struct attribute_group amz_privacy_group = {
  * @con_id is the property name without its "-gpio" suffix; gpiolib finds
  * both "<con_id>-gpios" and the legacy "<con_id>-gpio" used by the board DT.
  */
-static struct gpio_desc *
-amz_privacy_get_optional_gpio(struct device *dev, const char *con_id,
-			      enum gpiod_flags flags, const char *label)
+static struct gpio_desc *amz_privacy_get_optional_gpio(struct device *dev,
+						       const char *con_id,
+						       enum gpiod_flags flags,
+						       const char *label)
 {
 	struct gpio_desc *gpio;
 
@@ -640,24 +643,19 @@ static int amz_privacy_probe(struct platform_device *pdev)
 
 	ret = gpiod_get_raw_value_cansleep(priv->privacy_gpio);
 	if (ret < 0)
-		return dev_err_probe(dev, ret,
-				     "failed to read privacy GPIO\n");
+		return dev_err_probe(dev, ret, "failed to read privacy GPIO\n");
 	priv->cur_priv = !!ret;
 
-	priv->bright_state_gpio =
-		amz_privacy_get_optional_gpio(dev, "bright-state",
-					      GPIOD_ASIS,
-					      "amz-bright-state");
+	priv->bright_state_gpio = amz_privacy_get_optional_gpio(
+		dev, "bright-state", GPIOD_ASIS, "amz-bright-state");
 	if (IS_ERR(priv->bright_state_gpio))
 		return dev_err_probe(dev, PTR_ERR(priv->bright_state_gpio),
 				     "failed to get bright-state GPIO\n");
 
 	/* Also accept the property used by the supplied vendor source. */
 	if (!priv->bright_state_gpio)
-		priv->bright_state_gpio =
-			amz_privacy_get_optional_gpio(dev, "mute",
-						      GPIOD_ASIS,
-						      "amz-mute");
+		priv->bright_state_gpio = amz_privacy_get_optional_gpio(
+			dev, "mute", GPIOD_ASIS, "amz-mute");
 	if (IS_ERR(priv->bright_state_gpio))
 		return dev_err_probe(dev, PTR_ERR(priv->bright_state_gpio),
 				     "failed to get mute GPIO\n");
@@ -665,23 +663,23 @@ static int amz_privacy_probe(struct platform_device *pdev)
 	if (priv->bright_state_gpio) {
 		ret = amz_privacy_preserve_output(priv->bright_state_gpio);
 		if (ret)
-			return dev_err_probe(dev, ret,
-					     "failed to configure bright-state GPIO\n");
+			return dev_err_probe(
+				dev, ret,
+				"failed to configure bright-state GPIO\n");
 	}
 
 	if (priv->hw_latch) {
-		priv->public_hw_state_gpio =
-			amz_privacy_get_optional_gpio(dev,
-						      "public_hw_st-gpio",
-						      GPIOD_IN,
-						      "amz-public-hw-state");
+		priv->public_hw_state_gpio = amz_privacy_get_optional_gpio(
+			dev, "public_hw_st-gpio", GPIOD_IN,
+			"amz-public-hw-state");
 		if (IS_ERR(priv->public_hw_state_gpio))
-			return dev_err_probe(dev,
-					     PTR_ERR(priv->public_hw_state_gpio),
-					     "failed to get public-hw GPIO\n");
+			return dev_err_probe(
+				dev, PTR_ERR(priv->public_hw_state_gpio),
+				"failed to get public-hw GPIO\n");
 		if (!priv->public_hw_state_gpio)
-			return dev_err_probe(dev, -EINVAL,
-					     "hw_latch requires public_hw_st-gpio\n");
+			return dev_err_probe(
+				dev, -EINVAL,
+				"hw_latch requires public_hw_st-gpio\n");
 
 		ret = gpiod_get_raw_value_cansleep(priv->public_hw_state_gpio);
 		if (ret < 0)
@@ -719,8 +717,9 @@ static int amz_privacy_probe(struct platform_device *pdev)
 			mutex_lock(&amz_privacy_lock);
 			amz_privacy_data = NULL;
 			mutex_unlock(&amz_privacy_lock);
-			return dev_err_probe(dev, ret,
-					     "failed to restore latched privacy\n");
+			return dev_err_probe(
+				dev, ret,
+				"failed to restore latched privacy\n");
 		}
 	}
 
@@ -731,15 +730,14 @@ static int amz_privacy_probe(struct platform_device *pdev)
 	 * and carry on rather than refusing to probe.
 	 */
 	ret = input_register_handler(&amz_privacy_input_handler);
-	if (ret)
+	if (ret) {
 		dev_warn(dev, "mute key handler not registered (%d); the button cannot leave privacy\n",
 			 ret);
-	else
+	} else {
 		priv->input_handler_registered = true;
-
-	dev_info(dev, "registered (hardware latch %s, mute key %s)\n",
-		 priv->hw_latch ? "enabled" : "disabled",
-		 priv->input_handler_registered ? "bound" : "unbound");
+		dev_info(dev, "registered (hardware latch %s, mute key bound)\n",
+			 priv->hw_latch ? "enabled" : "disabled");
+	}
 	return 0;
 }
 
@@ -771,7 +769,7 @@ static const struct of_device_id amz_privacy_of_match[] = {
 	{ .compatible = "amazon,amz-privacy" },
 	/* Name-only fallback for unmodified vendor device trees. */
 	{ .name = "amz_privacy" },
-	{ }
+	{}
 };
 MODULE_DEVICE_TABLE(of, amz_privacy_of_match);
 
