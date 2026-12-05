@@ -485,13 +485,13 @@ static ssize_t power_button_state_show(struct device *dev,
 	return sysfs_emit(buf, "%d\n", value);
 }
 
-static DEVICE_ATTR(privacy_trigger, 0664, privacy_trigger_show,
+static DEVICE_ATTR(privacy_trigger, 0644, privacy_trigger_show,
 		   privacy_trigger_store);
 static DEVICE_ATTR_RO(privacy_state);
 static DEVICE_ATTR_RO(privacy_timer_on);
-static DEVICE_ATTR(shutdown_dialog_state, 0664, shutdown_dialog_state_show,
+static DEVICE_ATTR(shutdown_dialog_state, 0644, shutdown_dialog_state_show,
 		   shutdown_dialog_state_store);
-static DEVICE_ATTR(power_button_state, 0664, power_button_state_show, NULL);
+static DEVICE_ATTR(power_button_state, 0644, power_button_state_show, NULL);
 
 /*
  * The only userspace control over the mute indication, and the only way a
@@ -566,9 +566,9 @@ out:
 }
 
 /*
- * Group-writable like the driver's other controls: the mute daemon may hold
- * access through group ownership rather than running as root, and a 0664
- * attribute would then refuse the write that lights the lamp.
+ * Group-writable: the mute daemon may hold access through group ownership
+ * rather than running as root, and a 0644 attribute would refuse the write
+ * that lights the lamp.
  */
 static DEVICE_ATTR(mute_lamp, 0664, mute_lamp_show, mute_lamp_store);
 
