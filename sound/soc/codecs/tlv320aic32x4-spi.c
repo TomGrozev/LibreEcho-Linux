@@ -15,22 +15,20 @@
 
 #include "tlv320aic32x4.h"
 
-static const struct regmap_config aic32x4_spi_regmap_config = {
-	.reg_bits = 7,
-	.pad_bits = 1,
-	.val_bits = 8,
-	.read_flag_mask = 0x01,
-	.max_register = AIC32X4_MAX_DSP_REG,
-	.ranges = aic32x4_regmap_pages,
-	.num_ranges = 1,
-};
-
 static int aic32x4_spi_probe(struct spi_device *spi)
 {
+	struct regmap_config config = aic32x4_regmap_config;
 	struct regmap *regmap;
 	enum aic32x4_type type;
 
-	regmap = devm_regmap_init_spi(spi, &aic32x4_spi_regmap_config);
+	config.reg_bits = 7;
+	config.pad_bits = 1;
+	config.read_flag_mask = 0x01;
+	if (!of_property_read_bool(spi->dev.of_node,
+				   "libreecho,lidar-codec-quirks"))
+		config.cache_type = REGCACHE_NONE;
+
+	regmap = devm_regmap_init_spi(spi, &config);
 	if (IS_ERR(regmap))
 		return PTR_ERR(regmap);
 

@@ -32,6 +32,24 @@
 
 #include "tlv320aic32x4.h"
 
+/*
+ * The codec's own clocks (registered by aic32x4_register_clocks()), held
+ * for the lifetime of the component. MADC, MDAC and BDIV must stay last and
+ * in this order: they are switched together with the bias level.
+ */
+enum {
+	AIC32X4_CLK_CODEC_CLKIN,
+	AIC32X4_CLK_PLL,
+	AIC32X4_CLK_NADC,
+	AIC32X4_CLK_NDAC,
+	AIC32X4_CLK_MADC,
+	AIC32X4_CLK_MDAC,
+	AIC32X4_CLK_BDIV,
+	AIC32X4_NUM_CLKS,
+};
+
+#define AIC32X4_NUM_BIAS_CLKS	(AIC32X4_NUM_CLKS - AIC32X4_CLK_MADC)
+
 struct aic32x4_priv {
 	struct regmap *regmap;
 	struct snd_soc_component *component;
@@ -54,7 +72,10 @@ struct aic32x4_priv {
 	bool defer_playback_unmute;
 	bool playback_mono;
 	bool playback_active;
+	bool lidar_codec_quirks;
 	struct mutex diag_lock;
+
+	struct clk_bulk_data clks[AIC32X4_NUM_CLKS];
 };
 
 #define AIC32X4_GAIN_APPLIED		AIC32X4_REG(1, 63)
@@ -62,8 +83,14 @@ struct aic32x4_priv {
  * has applied the gain, not on the next 100 ms tick. Same 2.2 s ceiling. */
 #define AIC32X4_GAIN_APPLIED_POLL_US	5000
 #define AIC32X4_GAIN_APPLIED_RETRIES	440
-#define AIC32X4_GAIN_APPLIED_MONO	BIT(6)
-#define AIC32X4_GAIN_APPLIED_STEREO	(BIT(7) | BIT(6))
+#define AIC32X4_GAIN_APPLIED_HPL	BIT(7)
+#define AIC32X4_GAIN_APPLIED_HPR	BIT(6)
+#define AIC32X4_GAIN_APPLIED_MONO	AIC32X4_GAIN_APPLIED_HPR
+#define AIC32X4_GAIN_APPLIED_STEREO	(AIC32X4_GAIN_APPLIED_HPL | \
+					 AIC32X4_GAIN_APPLIED_HPR)
+/* P1_R9 output-driver power bits (SLAA557 5.3.7, 5.3.37). */
+#define AIC32X4_OUTPWR_HPL		BIT(5)
+#define AIC32X4_OUTPWR_HPR		BIT(4)
 
 /* Read-only sequencing markers: final register values do not prove that
  * the analogue gain ramp saw the same clock/power sequence as 3.18. */
@@ -1237,18 +1264,58 @@ const struct regmap_range_cfg aic32x4_regmap_pages[] = {
 };
 EXPORT_SYMBOL_GPL(aic32x4_regmap_pages);
 
+/*
+ * Read-only status registers and the GPIO input levels change without a
+ * write, so they must never be served from the cache. Keep AIC32X4_PSEL
+ * cacheable: the cache is what preserves the page selector across reads.
+ */
+static bool aic32x4_volatile_reg(struct device *dev, unsigned int reg)
+{
+	if (reg == AIC32X4_RESET || reg == AIC32X4_GPIOCTL ||
+	    reg == AIC32X4_GAIN_APPLIED)
+		return true;
+	if (reg >= AIC32X4_ADC_FLAG && reg <= AIC32X4_DAC_FLAG2)
+		return true;
+	/* Digital input setup and SCLK control clear or read back their own bits. */
+	if (reg == AIC32X4_DINCTL || reg == AIC32X4_SCLKCTL)
+		return true;
+	/* P0_R46/47 and P1_R62 are write-only sequencing markers. */
+	if (reg == AIC32X4_REG(0, 46) || reg == AIC32X4_REG(0, 47) ||
+	    reg == AIC32X4_REG(1, 62))
+		return true;
+	/* Beep control P0_R71: bit 7 clears itself once the beep finishes. */
+	if (reg == AIC32X4_REG(0, 71))
+		return true;
+	/* DAC/HP sticky flags: page 0 registers 42-45. */
+	return reg >= AIC32X4_REG(0, 42) && reg <= AIC32X4_REG(0, 45);
+}
+
+const struct regmap_config aic32x4_regmap_config = {
+	.reg_bits = 8,
+	.val_bits = 8,
+	.max_register = AIC32X4_MAX_DSP_REG,
+	.ranges = aic32x4_regmap_pages,
+	.num_ranges = ARRAY_SIZE(aic32x4_regmap_pages),
+	.volatile_reg = aic32x4_volatile_reg,
+	/*
+	 * The page-select register reads back 0 on every page, so without a
+	 * cache regmap's page switch reads 0 as "already on page 0" and skips
+	 * the selector write. Every page-0 access after the DAC biquads left
+	 * the chip on page 44/45 would then be lost (the PCM volume writes
+	 * land in coefficient memory and read back correctly, so the mixer
+	 * looks applied while the DAC stays at 0 dB). The cache keeps the
+	 * last written selector value, so regmap sees the real page.
+	 */
+	.cache_type = REGCACHE_MAPLE,
+};
+EXPORT_SYMBOL(aic32x4_regmap_config);
+
 static int aic32x4_set_dai_sysclk(struct snd_soc_dai *codec_dai,
 				  int clk_id, unsigned int freq, int dir)
 {
-	struct snd_soc_component *component = codec_dai->component;
-	struct clk *mclk;
-	struct clk *pll;
-
-	pll = devm_clk_get(component->dev, "pll");
-	if (IS_ERR(pll))
-		return PTR_ERR(pll);
-
-	mclk = clk_get_parent(pll);
+	struct aic32x4_priv *aic32x4 =
+		snd_soc_component_get_drvdata(codec_dai->component);
+	struct clk *mclk = clk_get_parent(aic32x4->clks[AIC32X4_CLK_PLL].clk);
 
 	return clk_set_rate(mclk, freq);
 }
@@ -1376,32 +1443,83 @@ static int aic32x4_setup_puffin_48k_clocks(
 	 * Keep CCF as the sole owner.  The matching clock-provider special case
 	 * below makes the PLL rate request use the stock P=5/J=48/D=0 encoding.
 	 */
-	ret = clk_set_rate(clocks[0].clk, 92160000);
+	ret = clk_set_rate(clocks[AIC32X4_CLK_PLL].clk, 92160000);
 	if (ret)
 		return ret;
-	ret = clk_set_rate(clocks[1].clk, 18432000);
+	ret = clk_set_rate(clocks[AIC32X4_CLK_NADC].clk, 18432000);
 	if (ret)
 		return ret;
-	ret = clk_set_rate(clocks[2].clk, 6144000);
+	ret = clk_set_rate(clocks[AIC32X4_CLK_MADC].clk, 6144000);
 	if (ret)
 		return ret;
 	ret = aic32x4_set_aosr(component, 128);
 	if (ret)
 		return ret;
-	ret = clk_set_rate(clocks[3].clk, 18432000);
+	ret = clk_set_rate(clocks[AIC32X4_CLK_NDAC].clk, 18432000);
 	if (ret)
 		return ret;
-	ret = clk_set_rate(clocks[4].clk, 6144000);
+	ret = clk_set_rate(clocks[AIC32X4_CLK_MDAC].clk, 6144000);
 	if (ret)
 		return ret;
 	ret = aic32x4_set_dosr(component, 128);
 	if (ret)
 		return ret;
-	ret = clk_set_rate(clocks[5].clk, 6144000);
+	ret = clk_set_rate(clocks[AIC32X4_CLK_BDIV].clk, 6144000);
 	if (ret)
 		return ret;
 
 	return aic32x4_set_processing_blocks(component, 1, 2);
+}
+
+/*
+ * Program one complete divider set.  Returns 1 when the clocks are set, 0
+ * when this set does not fit, or a negative errno.
+ */
+static int aic32x4_try_clock_combo(struct snd_soc_component *component,
+				   struct clk_bulk_data *clks,
+				   unsigned int sample_rate,
+				   unsigned int channels,
+				   unsigned int bit_depth, u8 aosr, u16 dosr,
+				   u8 madc, u8 mdac, u8 ndac,
+				   unsigned long dac_clock_rate,
+				   unsigned long adc_clock_rate)
+{
+	int ret;
+
+	if (dac_clock_rate != adc_clock_rate)
+		return 0;
+	if (clk_round_rate(clks[AIC32X4_CLK_PLL].clk, dac_clock_rate) == 0)
+		return 0;
+
+	ret = clk_set_rate(clks[AIC32X4_CLK_PLL].clk, dac_clock_rate);
+	if (ret)
+		return ret;
+	ret = clk_set_rate(clks[AIC32X4_CLK_NADC].clk,
+			   sample_rate * aosr * madc);
+	if (ret)
+		return ret;
+	ret = clk_set_rate(clks[AIC32X4_CLK_MADC].clk, sample_rate * aosr);
+	if (ret)
+		return ret;
+	ret = aic32x4_set_aosr(component, aosr);
+	if (ret)
+		return ret;
+	ret = clk_set_rate(clks[AIC32X4_CLK_NDAC].clk,
+			   sample_rate * dosr * mdac);
+	if (ret)
+		return ret;
+	ret = clk_set_rate(clks[AIC32X4_CLK_MDAC].clk, sample_rate * dosr);
+	if (ret)
+		return ret;
+	ret = aic32x4_set_dosr(component, dosr);
+	if (ret)
+		return ret;
+	ret = clk_set_rate(clks[AIC32X4_CLK_BDIV].clk,
+			   sample_rate * channels * bit_depth);
+	if (ret)
+		return ret;
+
+	return 1;
 }
 
 static int aic32x4_setup_clocks(struct snd_soc_component *component,
@@ -1416,24 +1534,14 @@ static int aic32x4_setup_clocks(struct snd_soc_component *component,
 	u8 dosr_increment;
 	u16 max_dosr, min_dosr;
 	unsigned long adc_clock_rate, dac_clock_rate;
+	struct clk_bulk_data *clks = aic32x4->clks;
 	int ret;
 
-	static struct clk_bulk_data clocks[] = {
-		{ .id = "pll" },
-		{ .id = "nadc" },
-		{ .id = "madc" },
-		{ .id = "ndac" },
-		{ .id = "mdac" },
-		{ .id = "bdiv" },
-	};
-	ret = devm_clk_bulk_get(component->dev, ARRAY_SIZE(clocks), clocks);
-	if (ret)
-		return ret;
 	if (aic32x4->type == AIC32X4_TYPE_AIC32X4 &&
 	    sample_rate == AIC32X4_PUFFIN_SAMPLE_RATE &&
-	    clk_get_rate(clk_get_parent(clocks[0].clk)) ==
+	    clk_get_rate(clk_get_parent(clks[AIC32X4_CLK_PLL].clk)) ==
 						AIC32X4_PUFFIN_MCLK_RATE)
-		return aic32x4_setup_puffin_48k_clocks(component, clocks);
+		return aic32x4_setup_puffin_48k_clocks(component, clks);
 
 	if (sample_rate <= 48000) {
 		aosr = 128;
@@ -1498,51 +1606,24 @@ static int aic32x4_setup_clocks(struct snd_soc_component *component,
 					(min_mdac * dosr * sample_rate);
 			for (mdac = min_mdac; mdac <= 128; ++mdac) {
 				for (ndac = max_ndac; ndac > 0; --ndac) {
-					dac_clock_rate = ndac * mdac * dosr * sample_rate;
-					if (dac_clock_rate != adc_clock_rate)
-						continue;
-
-					if (clk_round_rate(clocks[0].clk, dac_clock_rate) == 0)
-						continue;
-
-					ret = clk_set_rate(clocks[0].clk, dac_clock_rate);
-					if (ret)
+					dac_clock_rate = ndac * mdac * dosr *
+							sample_rate;
+					ret = aic32x4_try_clock_combo(
+						component, clks, sample_rate,
+						channels, bit_depth, aosr, dosr,
+						madc, mdac, ndac, dac_clock_rate,
+						adc_clock_rate);
+					if (ret < 0)
 						return ret;
-
-					ret = clk_set_rate(clocks[1].clk,
-							   sample_rate * aosr * madc);
-					if (ret)
-						return ret;
-					ret = clk_set_rate(clocks[2].clk, sample_rate * aosr);
-					if (ret)
-						return ret;
-					ret = aic32x4_set_aosr(component, aosr);
-					if (ret)
-						return ret;
-
-					ret = clk_set_rate(clocks[3].clk,
-							   sample_rate * dosr * mdac);
-					if (ret)
-						return ret;
-					ret = clk_set_rate(clocks[4].clk, sample_rate * dosr);
-					if (ret)
-						return ret;
-					ret = aic32x4_set_dosr(component, dosr);
-					if (ret)
-						return ret;
-
-					ret = clk_set_rate(clocks[5].clk,
-							   sample_rate * channels * bit_depth);
-					if (ret)
-						return ret;
-
-					return 0;
+					if (ret > 0)
+						return 0;
 				}
 			}
 		}
 	}
 
-	dev_err(component->dev, "Could not set clocks to support sample rate.\n");
+	dev_err(component->dev,
+		"Could not set clocks to support sample rate.\n");
 	return -EINVAL;
 }
 
@@ -1653,6 +1734,7 @@ static int aic32x4_apply_playback_mute(struct snd_soc_component *component,
 	unsigned int unmute_state;
 	unsigned int retry = 0;
 	int status;
+	int outpwr;
 	int ret;
 
 	/* Match the working 3.18 sequence: assert the physical gate before
@@ -1685,10 +1767,26 @@ static int aic32x4_apply_playback_mute(struct snd_soc_component *component,
 		gain_ready_mask = AIC32X4_GAIN_APPLIED_STEREO;
 	}
 
+	/*
+	 * The gain-applied flag of a powered-down headphone driver never
+	 * sets. A line-out-only board would then hold the DAC muted for the
+	 * full timeout on every unmute, so wait only on powered drivers.
+	 */
+	if (aic32x4->lidar_codec_quirks) {
+		outpwr = snd_soc_component_read(component, AIC32X4_OUTPWRCTL);
+		if (outpwr < 0)
+			return aic32x4_playback_fail_closed(component, outpwr);
+		if (!(outpwr & AIC32X4_OUTPWR_HPL))
+			gain_ready_mask &= ~AIC32X4_GAIN_APPLIED_HPL;
+		if (!(outpwr & AIC32X4_OUTPWR_HPR))
+			gain_ready_mask &= ~AIC32X4_GAIN_APPLIED_HPR;
+	}
+
 	status = snd_soc_component_read(component, AIC32X4_GAIN_APPLIED);
 	if (status < 0)
 		return aic32x4_playback_fail_closed(component, status);
-	while ((status & gain_ready_mask) != gain_ready_mask &&
+	while (gain_ready_mask &&
+	       (status & gain_ready_mask) != gain_ready_mask &&
 	       retry < AIC32X4_GAIN_APPLIED_RETRIES) {
 		usleep_range(AIC32X4_GAIN_APPLIED_POLL_US,
 			     AIC32X4_GAIN_APPLIED_POLL_US + 1000);
@@ -1697,10 +1795,11 @@ static int aic32x4_apply_playback_mute(struct snd_soc_component *component,
 			return aic32x4_playback_fail_closed(component, status);
 		retry++;
 	}
-	if ((status & gain_ready_mask) != gain_ready_mask)
+	if (gain_ready_mask &&
+	    (status & gain_ready_mask) != gain_ready_mask)
 		dev_warn(component->dev,
-			 "DAC gain-applied timeout (state=%x mask=%x); continuing unmute\n",
-			 status, gain_ready_mask);
+			 "headphone gain-applied timeout (state=%x mask=%x) after %u polls; continuing unmute\n",
+			 status, gain_ready_mask, retry);
 
 	/* The mono codec state is 0x08, as in the working 3.18 driver. */
 	ret = snd_soc_component_write(component, AIC32X4_DACMUTE,
@@ -1742,22 +1841,15 @@ static int aic32x4_mute(struct snd_soc_dai *dai, int mute, int direction)
 static int aic32x4_set_bias_level(struct snd_soc_component *component,
 				  enum snd_soc_bias_level level)
 {
+	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
+	struct snd_soc_dapm_context *dapm = snd_soc_component_to_dapm(component);
+	struct clk_bulk_data *clks = &aic32x4->clks[AIC32X4_CLK_MADC];
 	int ret;
 
-	static struct clk_bulk_data clocks[] = {
-		{ .id = "madc" },
-		{ .id = "mdac" },
-		{ .id = "bdiv" },
-	};
-
-	ret = devm_clk_bulk_get(component->dev, ARRAY_SIZE(clocks), clocks);
-	if (ret)
-		return ret;
 	aic32x4_log_playback_state(component, "bias-enter");
-
 	switch (level) {
 	case SND_SOC_BIAS_ON:
-		ret = clk_bulk_prepare_enable(ARRAY_SIZE(clocks), clocks);
+		ret = clk_bulk_prepare_enable(AIC32X4_NUM_BIAS_CLKS, clks);
 		if (ret) {
 			dev_err(component->dev, "Failed to enable clocks\n");
 			return ret;
@@ -1767,9 +1859,10 @@ static int aic32x4_set_bias_level(struct snd_soc_component *component,
 		break;
 	case SND_SOC_BIAS_STANDBY:
 		/* CCF owns both divider rate fields and enable bits. */
-		if (snd_soc_component_get_bias_level(component) == SND_SOC_BIAS_OFF)
+		if (snd_soc_dapm_get_bias_level(dapm) == SND_SOC_BIAS_OFF)
 			break;
-		clk_bulk_disable_unprepare(ARRAY_SIZE(clocks), clocks);
+
+		clk_bulk_disable_unprepare(AIC32X4_NUM_BIAS_CLKS, clks);
 		break;
 	case SND_SOC_BIAS_OFF:
 		break;
@@ -1886,6 +1979,44 @@ static void aic32x4_setup_gpios(struct snd_soc_component *component)
 	}
 }
 
+/* The codec's clocks are taken once per component, see aic32x4_priv. */
+static int aic32x4_get_clocks(struct snd_soc_component *component)
+{
+	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
+	static const char * const ids[AIC32X4_NUM_CLKS] = {
+		[AIC32X4_CLK_CODEC_CLKIN] = "codec_clkin",
+		[AIC32X4_CLK_PLL] = "pll",
+		[AIC32X4_CLK_NADC] = "nadc",
+		[AIC32X4_CLK_NDAC] = "ndac",
+		[AIC32X4_CLK_MADC] = "madc",
+		[AIC32X4_CLK_MDAC] = "mdac",
+		[AIC32X4_CLK_BDIV] = "bdiv",
+	};
+	int i, ret;
+
+	for (i = 0; i < AIC32X4_NUM_CLKS; i++)
+		aic32x4->clks[i].id = ids[i];
+
+	ret = devm_clk_bulk_get(component->dev, AIC32X4_NUM_CLKS,
+				aic32x4->clks);
+	if (ret)
+		return ret;
+
+	clk_set_parent(aic32x4->clks[AIC32X4_CLK_CODEC_CLKIN].clk,
+		       aic32x4->clks[AIC32X4_CLK_PLL].clk);
+	clk_set_parent(aic32x4->clks[AIC32X4_CLK_BDIV].clk,
+		       aic32x4->clks[AIC32X4_CLK_MDAC].clk);
+
+	return 0;
+}
+
+static void aic32x4_component_remove(struct snd_soc_component *component)
+{
+	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
+
+	aic32x4->component = NULL;
+}
+
 static int aic32x4_component_probe(struct snd_soc_component *component)
 {
 	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
@@ -1894,22 +2025,12 @@ static int aic32x4_component_probe(struct snd_soc_component *component)
 
 	aic32x4->component = component;
 
-	static struct clk_bulk_data clocks[] = {
-		{ .id = "codec_clkin" },
-		{ .id = "pll" },
-		{ .id = "bdiv" },
-		{ .id = "mdac" },
-	};
-
-	ret = devm_clk_bulk_get(component->dev, ARRAY_SIZE(clocks), clocks);
+	ret = aic32x4_get_clocks(component);
 	if (ret)
 		return ret;
 
 	if (aic32x4->setup)
 		aic32x4_setup_gpios(component);
-
-	clk_set_parent(clocks[0].clk, clocks[1].clk);
-	clk_set_parent(clocks[2].clk, clocks[3].clk);
 
 	/*
 	 * Match the working Puffin 3.18 bootstrap: feed the speaker
@@ -2028,13 +2149,6 @@ static int aic32x4_of_xlate_dai_id(struct snd_soc_component *component,
 
 }
 
-static void aic32x4_component_remove(struct snd_soc_component *component)
-{
-	struct aic32x4_priv *aic32x4 = snd_soc_component_get_drvdata(component);
-
-	aic32x4->component = NULL;
-}
-
 static const struct snd_soc_component_driver soc_component_dev_aic32x4 = {
 	.probe			= aic32x4_component_probe,
 	.remove			= aic32x4_component_remove,
@@ -2116,22 +2230,12 @@ static int aic32x4_tas2505_component_probe(struct snd_soc_component *component)
 	u32 tmp_reg;
 	int ret;
 
-	static struct clk_bulk_data clocks[] = {
-		{ .id = "codec_clkin" },
-		{ .id = "pll" },
-		{ .id = "bdiv" },
-		{ .id = "mdac" },
-	};
-
-	ret = devm_clk_bulk_get(component->dev, ARRAY_SIZE(clocks), clocks);
+	ret = aic32x4_get_clocks(component);
 	if (ret)
 		return ret;
 
 	if (aic32x4->setup)
 		aic32x4_setup_gpios(component);
-
-	clk_set_parent(clocks[0].clk, clocks[1].clk);
-	clk_set_parent(clocks[2].clk, clocks[3].clk);
 
 	/* Power platform configuration */
 	if (aic32x4->power_cfg & AIC32X4_PWR_AVDD_DVDD_WEAK_DISABLE)
@@ -2336,6 +2440,9 @@ int aic32x4_probe(struct device *dev, struct regmap *regmap,
 	mutex_init(&aic32x4->diag_lock);
 
 	dev_set_drvdata(dev, aic32x4);
+
+	aic32x4->lidar_codec_quirks =
+		of_property_read_bool(np, "libreecho,lidar-codec-quirks");
 
 	if (np) {
 		ret = aic32x4_parse_dt(aic32x4, np);
